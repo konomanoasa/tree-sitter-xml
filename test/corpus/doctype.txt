@@ -1,0 +1,562 @@
+==================
+Markup delimiters in an entity value are literal text
+:cst
+==================
+<!DOCTYPE a [<!ENTITY e "x>y">]><a>&e;</a>
+---
+
+0:0  - 0:42   document
+0:0  - 0:32     doctype
+0:0  - 0:9        "<!DOCTYPE"
+0:10 - 0:11       name: tag_name
+0:10 - 0:11         local: local_name `a`
+0:12 - 0:31       internal_subset
+0:12 - 0:13         "["
+0:13 - 0:30         entity_decl
+0:13 - 0:21           "<!ENTITY"
+0:22 - 0:23           name: entity_name `e`
+0:24 - 0:29           entity_value
+0:24 - 0:25             "\""
+0:25 - 0:28             literal_text `x>y`
+0:28 - 0:29             "\""
+0:29 - 0:30           ">"
+0:30 - 0:31         "]"
+0:31 - 0:32       ">"
+0:32 - 0:42     root: element
+0:32 - 0:35       start_tag: start_tag
+0:32 - 0:33         "<"
+0:33 - 0:34         name: tag_name
+0:33 - 0:34           local: local_name `a`
+0:34 - 0:35         ">"
+0:35 - 0:38       entity_reference
+0:35 - 0:36         "&"
+0:36 - 0:37         name: entity_name `e`
+0:37 - 0:38         ";"
+0:38 - 0:42       end_tag: end_tag
+0:38 - 0:40         "</"
+0:40 - 0:41         name: tag_name
+0:40 - 0:41           local: local_name `a`
+0:41 - 0:42         ">"
+
+==================
+External system identifiers require no external input
+==================
+<!DOCTYPE note SYSTEM "x.dtd"><note/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (external_id
+      (system_literal
+        (literal_text))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Nested choice sequence and mixed models retain punctuation
+==================
+<!DOCTYPE a PUBLIC "-//Test//EN" "file.dtd" [<!ELEMENT a (b,(c|d)*)><!ELEMENT b (#PCDATA|x)*><!ELEMENT c EMPTY><!ELEMENT d ANY>]><a/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (external_id
+      (pubid_literal
+        (literal_text))
+      (system_literal
+        (literal_text)))
+    (internal_subset
+      (element_decl
+        (tag_name
+          (local_name))
+        (children
+          (sequence
+            (particle
+              (tag_name
+                (local_name)))
+            (particle
+              (choice
+                (particle
+                  (tag_name
+                    (local_name)))
+                (particle
+                  (tag_name
+                    (local_name))))))))
+      (element_decl
+        (tag_name
+          (local_name))
+        (mixed
+          (tag_name
+            (local_name))))
+      (element_decl
+        (tag_name
+          (local_name)))
+      (element_decl
+        (tag_name
+          (local_name)))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Attributes have individual types and defaults
+==================
+<!DOCTYPE a [<!ATTLIST a x CDATA #IMPLIED y (new|old) "old" z ID #REQUIRED t NOTATION (n|m) #FIXED "n">]><a/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (attlist_decl
+        (tag_name
+          (local_name))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type)
+          (default_decl))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type
+            (nmtoken)
+            (nmtoken))
+          (default_decl
+            (attribute_value
+              (attribute_text))))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type)
+          (default_decl))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type
+            (notation_name)
+            (notation_name))
+          (default_decl
+            (attribute_value
+              (attribute_text)))))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+A parameter reference separates declarations
+==================
+<!DOCTYPE a [<!ENTITY % d "<!ELEMENT a EMPTY>">%d;<!--x--><?pi ok?>]><a/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (entity_decl
+        (entity_name)
+        (entity_value
+          (literal_text)))
+      (parameter_entity_reference
+        (entity_name))
+      (comment
+        (comment_text))
+      (processing_instruction
+        (processing_target)
+        (processing_data))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Notation and unparsed entity identifiers are distinct
+==================
+<!DOCTYPE a [<!NOTATION n PUBLIC "abc"><!ENTITY i SYSTEM "file.bin" NDATA n>]><a/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (notation_decl
+        (notation_name)
+        (pubid_literal
+          (literal_text)))
+      (entity_decl
+        (entity_name)
+        (external_id
+          (system_literal
+            (literal_text)))
+        (notation_name))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Parameter reference inside an internal declaration is invalid
+==================
+<!DOCTYPE a [<!ENTITY e "%bad;">]><a/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (entity_decl
+        (entity_name)
+        (entity_value
+          (syntax_issue
+            (invalid_syntax
+              (parameter_reference_in_declaration
+                (parameter_entity_reference
+                  (entity_name)))))))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Qualified names in the DTD retain both components
+==================
+<!DOCTYPE p:a [<!ELEMENT p:a (#PCDATA)>]><p:a xmlns:p="urn:p"/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (prefix)
+      (local_name))
+    (internal_subset
+      (element_decl
+        (tag_name
+          (prefix)
+          (local_name))
+        (mixed))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (prefix)
+        (local_name))
+      (namespace_declaration
+        (attribute_name
+          (prefix)
+          (local_name))
+        (attribute_value
+          (attribute_text))))))
+
+==================
+Only one document type is allowed
+==================
+<!DOCTYPE a><!DOCTYPE b><a/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name)))
+  (syntax_issue
+    (invalid_syntax
+      (misplaced_doctype
+        (doctype
+          (tag_name
+            (local_name))))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+A document type prefix after the document type cannot be completed
+==================
+<!DOCTYPE a><!DOC
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name)))
+  (syntax_issue
+    (invalid_syntax
+      (invalid_markup)))
+  (syntax_issue
+    (incomplete_syntax
+      (missing_root_element))))
+
+==================
+Document types inside elements are misplaced
+==================
+<a><!DOCTYPE b></a>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (syntax_issue
+      (invalid_syntax
+        (misplaced_doctype
+          (doctype
+            (tag_name
+              (local_name))))))
+    (end_tag
+      (tag_name
+        (local_name)))))
+
+==================
+A document type prefix inside an element cannot be completed
+==================
+<a><!DOC
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (syntax_issue
+      (invalid_syntax
+        (invalid_markup)))
+    (syntax_issue
+      (incomplete_syntax
+        (missing_end_tag)))))
+
+==================
+An omitted subset close recovers at the document type close
+==================
+<!DOCTYPE a [<!ELEMENT a EMPTY>><a/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (element_decl
+        (tag_name
+          (local_name)))
+      (syntax_issue
+        (invalid_syntax
+          (missing_subset_close)))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+EOF after the subset still requires a declaration close and root
+==================
+<!DOCTYPE a [<!ENTITY e "x>y">]
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (entity_decl
+        (entity_name)
+        (entity_value
+          (literal_text))))
+    (syntax_issue
+      (incomplete_syntax
+        (missing_doctype_close))))
+  (syntax_issue
+    (incomplete_syntax
+      (missing_root_element))))
+
+==================
+Declarations and parameter references keep malformed names local
+==================
+<!DOCTYPE r [<!NOTATION a:b SYSTEM "x"><!ENTITY % a:b "">%a:b;%;]><r/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (notation_decl
+        (syntax_issue
+          (invalid_syntax
+            (invalid_notation_name
+              (notation_name))))
+        (external_id
+          (system_literal
+            (literal_text))))
+      (entity_decl
+        (syntax_issue
+          (invalid_syntax
+            (invalid_entity_name
+              (entity_name))))
+        (entity_value))
+      (parameter_entity_reference
+        (syntax_issue
+          (invalid_syntax
+            (invalid_entity_name
+              (entity_name)))))
+      (parameter_entity_reference
+        (syntax_issue
+          (invalid_syntax
+            (missing_entity_name))))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+The declaration keyword fragment stays inside the open subset
+:cst
+==================
+<!DOCTYPE r [<!EN
+---
+
+0:0  - 0:17   document
+0:0  - 0:17     doctype
+0:0  - 0:9        "<!DOCTYPE"
+0:10 - 0:11       name: tag_name
+0:10 - 0:11         local: local_name `r`
+0:12 - 0:17       internal_subset
+0:12 - 0:13         "["
+0:13 - 0:17         issue: syntax_issue
+0:13 - 0:17           incomplete_syntax
+0:13 - 0:17             invalid_dtd_keyword
+0:13 - 0:17               keyword_fragment `<!EN`
+0:17 - 0:17         issue: syntax_issue
+0:17 - 0:17           incomplete_syntax
+0:17 - 0:17             missing_subset_close
+0:17 - 0:17       issue: syntax_issue
+0:17 - 0:17         incomplete_syntax
+0:17 - 0:17           missing_doctype_close
+0:17 - 0:17     issue: syntax_issue
+0:17 - 0:17       incomplete_syntax
+0:17 - 0:17         missing_root_element
+
+==================
+An incomplete sequence retains its first particle before the declaration ends
+:cst
+==================
+<!DOCTYPE r [<!ELEMENT r (a,><!ELEMENT a EMPTY>]><r/>
+---
+
+0:0  - 0:53   document
+0:0  - 0:49     doctype
+0:0  - 0:9        "<!DOCTYPE"
+0:10 - 0:11       name: tag_name
+0:10 - 0:11         local: local_name `r`
+0:12 - 0:48       internal_subset
+0:12 - 0:13         "["
+0:13 - 0:29         element_decl
+0:13 - 0:22           "<!ELEMENT"
+0:23 - 0:24           name: tag_name
+0:23 - 0:24             local: local_name `r`
+0:25 - 0:28           content: children
+0:25 - 0:28             sequence
+0:25 - 0:26               "("
+0:26 - 0:27               particle
+0:26 - 0:27                 tag_name
+0:26 - 0:27                   local: local_name `a`
+0:27 - 0:28               ","
+0:28 - 0:28               issue: syntax_issue
+0:28 - 0:28                 invalid_syntax
+0:28 - 0:28                   missing_group_item
+0:28 - 0:28               issue: syntax_issue
+0:28 - 0:28                 invalid_syntax
+0:28 - 0:28                   missing_group_close
+0:28 - 0:29           ">"
+0:29 - 0:47         element_decl
+0:29 - 0:38           "<!ELEMENT"
+0:39 - 0:40           name: tag_name
+0:39 - 0:40             local: local_name `a`
+0:41 - 0:46           "EMPTY"
+0:46 - 0:47           ">"
+0:47 - 0:48         "]"
+0:48 - 0:49       ">"
+0:49 - 0:53     root: element
+0:49 - 0:53       empty_element_tag: empty_element_tag
+0:49 - 0:50         "<"
+0:50 - 0:51         name: tag_name
+0:50 - 0:51           local: local_name `r`
+0:51 - 0:53         "/>"
+
+==================
+Unfinished declarations keep independent errors before their closing brackets
+==================
+<!DOCTYPE r [<!ELEMENT r (#PCDATA|a)><!ATTLIST r id ID ><!ENTITY e >]><r/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (element_decl
+        (tag_name
+          (local_name))
+        (mixed
+          (tag_name
+            (local_name))
+          (syntax_issue
+            (invalid_syntax
+              (missing_mixed_star)))))
+      (attlist_decl
+        (tag_name
+          (local_name))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type)
+          (syntax_issue
+            (invalid_syntax
+              (missing_default_decl)))))
+      (entity_decl
+        (entity_name)
+        (syntax_issue
+          (invalid_syntax
+            (missing_entity_definition))))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Public notation names can omit the system literal
+==================
+<!DOCTYPE r [<!NOTATION n PUBLIC 'notation' ><!ENTITY e PUBLIC 'entity' >]><r/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (notation_decl
+        (notation_name)
+        (pubid_literal
+          (literal_text)))
+      (entity_decl
+        (entity_name)
+        (external_id
+          (pubid_literal
+            (literal_text))
+          (syntax_issue
+            (invalid_syntax
+              (missing_system_literal)))))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))

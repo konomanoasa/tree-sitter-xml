@@ -1,0 +1,132 @@
+==================
+Empty tag and explicit pair are different children
+==================
+<a><b/><b></b></a>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (element
+      (empty_element_tag
+        (tag_name
+          (local_name))))
+    (element
+      (start_tag
+        (tag_name
+          (local_name)))
+      (end_tag
+        (tag_name
+          (local_name))))
+    (end_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Ancestor end interrupts the innermost element
+:cst
+==================
+<a><b></a>
+---
+
+0:0  - 0:10   document
+0:0  - 0:10     root: element
+0:0  - 0:3        start_tag: start_tag
+0:0  - 0:1          "<"
+0:1  - 0:2          name: tag_name
+0:1  - 0:2            local: local_name `a`
+0:2  - 0:3          ">"
+0:3  - 0:6        element
+0:3  - 0:6          start_tag: start_tag
+0:3  - 0:4            "<"
+0:4  - 0:5            name: tag_name
+0:4  - 0:5              local: local_name `b`
+0:5  - 0:6            ">"
+0:6  - 0:6          issue: syntax_issue
+0:6  - 0:6            invalid_syntax
+0:6  - 0:6              missing_end_tag
+0:6  - 0:10       end_tag: end_tag
+0:6  - 0:8          "</"
+0:8  - 0:9          name: tag_name
+0:8  - 0:9            local: local_name `a`
+0:9  - 0:10         ">"
+
+==================
+EOF leaves a missing end tag
+==================
+<a>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (syntax_issue
+      (incomplete_syntax
+        (missing_end_tag)))))
+
+==================
+Tag matching is case sensitive
+==================
+<a></A></a>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (syntax_issue
+      (invalid_syntax
+        (unexpected_end_tag
+          (end_tag
+            (tag_name
+              (local_name))))))
+    (end_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Another document element stays under its own issue
+==================
+<a/><b/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))))
+  (syntax_issue
+    (invalid_syntax
+      (multiple_root_elements
+        (element
+          (empty_element_tag
+            (tag_name
+              (local_name))))))))
+
+==================
+A lone less-than sign after the document element can still become markup
+==================
+<a/><
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))))
+  (syntax_issue
+    (incomplete_syntax
+      (multiple_root_elements
+        (element
+          (start_tag
+            (syntax_issue
+              (incomplete_syntax
+                (missing_tag_name)))
+            (syntax_issue
+              (incomplete_syntax
+                (missing_tag_close)))))))))

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
+  "grammars": [
+    {
+      "name": "xml",
+      "title": "XML",
+      "scope": "text.xml",
+      "path": ".",
+      "file-types": ["xml"],
+      "highlights": "queries/highlights.scm",
+      "external-files": [
+        "src/tokens.h"
+      ]
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "description": "Tree-sitter grammar for XML.",
+    "license": "MIT",
+    "links": {
+      "repository": "https://github.com/konomanoasa/tree-sitter-xml"
+    }
+  },
+  "bindings": {
+    "c": false,
+    "go": false,
+    "node": true,
+    "python": true,
+    "rust": true,
+    "swift": false
+  }
+}

@@ -1,0 +1,173 @@
+==================
+An empty tag may still acquire a closing bracket
+==================
+<r/
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_tag_close))))))
+
+==================
+A partial end name matches the open prefix at EOF
+==================
+<abc></a
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (end_tag
+      (tag_name
+        (local_name))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_tag_close))))))
+
+==================
+A partial end name at EOF can still close the innermost element before its exact ancestor
+==================
+<a><ab></a
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (element
+      (start_tag
+        (tag_name
+          (local_name)))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_end_tag))))
+    (end_tag
+      (tag_name
+        (local_name))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_tag_close))))))
+
+==================
+Malformed declaration does not swallow a sibling
+==================
+<r><!unknown><ok/></r>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (syntax_issue
+      (invalid_syntax
+        (invalid_markup)))
+    (element
+      (empty_element_tag
+        (tag_name
+          (local_name))))
+    (end_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Whitespace interrupts the empty tag close
+==================
+<r / >
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (syntax_issue
+        (invalid_syntax
+          (space_in_empty_close))))))
+
+==================
+An incomplete XML version retains each missing delimiter
+==================
+<?xml version="
+---
+
+(document
+  (xml_declaration
+    (version_info
+      (syntax_issue
+        (incomplete_syntax
+          (missing_declaration_value)))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_declaration_quote))))
+    (syntax_issue
+      (incomplete_syntax
+        (missing_declaration_close))))
+  (syntax_issue
+    (incomplete_syntax
+      (missing_root_element))))
+
+==================
+A doctype prefix still needs a name
+==================
+<!DOCTYPE
+---
+
+(document
+  (doctype
+    (syntax_issue
+      (incomplete_syntax
+        (missing_doctype_name)))
+    (syntax_issue
+      (incomplete_syntax
+        (missing_doctype_close))))
+  (syntax_issue
+    (incomplete_syntax
+      (missing_root_element))))
+
+==================
+Attribute assignment without a name stays on its tag
+==================
+<a ="x"/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (attribute
+        (syntax_issue
+          (invalid_syntax
+            (missing_attribute_name)))
+        (attribute_value
+          (attribute_text))))))
+
+==================
+An unnamed assignment directly after the tag name also lacks its separator
+==================
+<a="x"/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (syntax_issue
+        (invalid_syntax
+          (missing_attribute_separator)))
+      (attribute
+        (syntax_issue
+          (invalid_syntax
+            (missing_attribute_name)))
+        (attribute_value
+          (attribute_text))))))

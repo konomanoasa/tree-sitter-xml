@@ -1,0 +1,122 @@
+==================
+Separate missing equal sign and unquoted attribute
+==================
+<a x"1" y=2/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (attribute
+        (attribute_name
+          (local_name))
+        (syntax_issue
+          (invalid_syntax
+            (missing_equals)))
+        (attribute_value
+          (attribute_text)))
+      (attribute
+        (attribute_name
+          (local_name))
+        (syntax_issue
+          (invalid_syntax
+            (unquoted_attribute_value
+              (attribute_text))))))))
+
+==================
+Missing space leaves both attributes intact
+==================
+<a x='1'y="2"/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (attribute
+        (attribute_name
+          (local_name))
+        (attribute_value
+          (attribute_text)))
+      (syntax_issue
+        (invalid_syntax
+          (missing_attribute_separator)))
+      (attribute
+        (attribute_name
+          (local_name))
+        (attribute_value
+          (attribute_text))))))
+
+==================
+Missing quote at EOF also leaves tag open
+==================
+<a x="abc
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name))
+      (attribute
+        (attribute_name
+          (local_name))
+        (attribute_value
+          (attribute_text)
+          (syntax_issue
+            (incomplete_syntax
+              (missing_attribute_quote)))))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_tag_close))))))
+
+==================
+An unfinished repeated attribute can become a different name
+==================
+<a x="1" x
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name))
+      (attribute
+        (attribute_name
+          (local_name))
+        (attribute_value
+          (attribute_text)))
+      (attribute
+        (syntax_issue
+          (incomplete_syntax
+            (duplicate_attribute
+              (attribute_name
+                (local_name)))))
+        (syntax_issue
+          (incomplete_syntax
+            (missing_assignment))))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_tag_close))))))
+
+==================
+A literal less-than sign in a quoted value is invalid
+==================
+<a x="<"/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (attribute
+        (attribute_name
+          (local_name))
+        (attribute_value
+          (syntax_issue
+            (invalid_syntax
+              (less_than_in_attribute))))))))

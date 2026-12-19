@@ -1,0 +1,62 @@
+==================
+Repeated attribute preserves both quoted values
+:cst
+==================
+<a x="1" x="2"/>
+---
+
+0:0  - 0:16   document
+0:0  - 0:16     root: element
+0:0  - 0:16       empty_element_tag: empty_element_tag
+0:0  - 0:1          "<"
+0:1  - 0:2          name: tag_name
+0:1  - 0:2            local: local_name `a`
+0:3  - 0:8          attribute
+0:3  - 0:4            name: attribute_name
+0:3  - 0:4              local: local_name `x`
+0:4  - 0:5            "="
+0:5  - 0:8            value: attribute_value
+0:5  - 0:6              "\""
+0:6  - 0:7              attribute_text `1`
+0:7  - 0:8              "\""
+0:9  - 0:14         attribute
+0:9  - 0:10           issue: syntax_issue
+0:9  - 0:10             invalid_syntax
+0:9  - 0:10               duplicate_attribute
+0:9  - 0:10                 attribute_name
+0:9  - 0:10                   local: local_name `x`
+0:10 - 0:11           "="
+0:11 - 0:14           value: attribute_value
+0:11 - 0:12             "\""
+0:12 - 0:13             attribute_text `2`
+0:13 - 0:14             "\""
+0:14 - 0:16         "/>"
+
+==================
+Names and namespace declarations retain prefixes
+==================
+<p:a xmlns:p="urn:p" p:x="1" x=''/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (prefix)
+        (local_name))
+      (namespace_declaration
+        (attribute_name
+          (prefix)
+          (local_name))
+        (attribute_value
+          (attribute_text)))
+      (attribute
+        (attribute_name
+          (prefix)
+          (local_name))
+        (attribute_value
+          (attribute_text)))
+      (attribute
+        (attribute_name
+          (local_name))
+        (attribute_value)))))

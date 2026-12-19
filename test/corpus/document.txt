@@ -1,0 +1,352 @@
+==================
+XML declaration and surrounding misc keep their positions
+:cst
+==================
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--before--><a/><?after?>
+---
+
+0:0  - 1:26   document
+0:0  - 0:55     xml_declaration
+0:0  - 0:5        "<?xml"
+0:6  - 0:19       version_info
+0:6  - 0:13         "version"
+0:13 - 0:14         "="
+0:14 - 0:15         "\""
+0:15 - 0:18         value: version_number `1.0`
+0:18 - 0:19         "\""
+0:20 - 0:36       encoding_decl
+0:20 - 0:28         "encoding"
+0:28 - 0:29         "="
+0:29 - 0:30         "\""
+0:30 - 0:35         value: encoding_name `UTF-8`
+0:35 - 0:36         "\""
+0:37 - 0:53       standalone_decl
+0:37 - 0:47         "standalone"
+0:47 - 0:48         "="
+0:48 - 0:49         "\""
+0:49 - 0:52         value: standalone_value
+0:49 - 0:52           "yes"
+0:52 - 0:53         "\""
+0:53 - 0:55       "?>"
+0:55 - 1:0      whitespace
+0:55 - 0:56       `\n`
+1:0  - 1:13     comment
+1:0  - 1:4        "<!--"
+1:4  - 1:10       comment_text `before`
+1:10 - 1:13       "-->"
+1:13 - 1:17     root: element
+1:13 - 1:17       empty_element_tag: empty_element_tag
+1:13 - 1:14         "<"
+1:14 - 1:15         name: tag_name
+1:14 - 1:15           local: local_name `a`
+1:15 - 1:17         "/>"
+1:17 - 1:26     processing_instruction
+1:17 - 1:19       "<?"
+1:19 - 1:24       target: processing_target `after`
+1:24 - 1:26       "?>"
+
+==================
+A stylesheet instruction is distinct from a declaration
+==================
+<?xml-stylesheet href="a.xsl"?><a/>
+---
+
+(document
+  (processing_instruction
+    (processing_target)
+    (processing_data))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+A declaration requires version before encoding
+==================
+<?xml encoding="utf-8"?><a/>
+---
+
+(document
+  (xml_declaration
+    (syntax_issue
+      (invalid_syntax
+        (missing_version)))
+    (encoding_decl
+      (encoding_name)))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Standalone must follow encoding
+==================
+<?xml version="1.0" standalone="no" encoding="UTF-8"?><a/>
+---
+
+(document
+  (xml_declaration
+    (version_info
+      (version_number))
+    (standalone_decl
+      (standalone_value))
+    (syntax_issue
+      (invalid_syntax
+        (unexpected_declaration_item
+          (encoding_decl
+            (encoding_name))))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Declaration values use separate lexical constraints
+==================
+<?xml version="2.0" encoding="9bad" standalone="true"?><a/>
+---
+
+(document
+  (xml_declaration
+    (version_info
+      (syntax_issue
+        (invalid_syntax
+          (invalid_version))))
+    (encoding_decl
+      (syntax_issue
+        (invalid_syntax
+          (invalid_encoding_name))))
+    (standalone_decl
+      (syntax_issue
+        (invalid_syntax
+          (invalid_standalone)))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Non-whitespace data outside the root
+==================
+before<a/>after
+---
+
+(document
+  (syntax_issue
+    (invalid_syntax
+      (text_outside_root
+        (text))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))))
+  (syntax_issue
+    (invalid_syntax
+      (text_outside_root
+        (text)))))
+
+==================
+A prolog alone still requires a document element
+==================
+<!--comment-->
+---
+
+(document
+  (comment
+    (comment_text))
+  (syntax_issue
+    (incomplete_syntax
+      (missing_root_element))))
+
+==================
+Invalid suffixes belong to the entire declaration value
+:cst
+==================
+<?xml version="1.0x" encoding="UTF+8" standalone="yes!"?><a/>
+---
+
+0:0  - 0:61   document
+0:0  - 0:57     xml_declaration
+0:0  - 0:5        "<?xml"
+0:6  - 0:20       version_info
+0:6  - 0:13         "version"
+0:13 - 0:14         "="
+0:14 - 0:15         "\""
+0:15 - 0:19         issue: syntax_issue
+0:15 - 0:19           invalid_syntax
+0:15 - 0:19             invalid_version `1.0x`
+0:19 - 0:20         "\""
+0:21 - 0:37       encoding_decl
+0:21 - 0:29         "encoding"
+0:29 - 0:30         "="
+0:30 - 0:31         "\""
+0:31 - 0:36         issue: syntax_issue
+0:31 - 0:36           invalid_syntax
+0:31 - 0:36             invalid_encoding_name `UTF+8`
+0:36 - 0:37         "\""
+0:38 - 0:55       standalone_decl
+0:38 - 0:48         "standalone"
+0:48 - 0:49         "="
+0:49 - 0:50         "\""
+0:50 - 0:54         issue: syntax_issue
+0:50 - 0:54           invalid_syntax
+0:50 - 0:54             invalid_standalone `yes!`
+0:54 - 0:55         "\""
+0:55 - 0:57       "?>"
+0:57 - 0:61     root: element
+0:57 - 0:61       empty_element_tag: empty_element_tag
+0:57 - 0:58         "<"
+0:58 - 0:59         name: tag_name
+0:58 - 0:59           local: local_name `a`
+0:59 - 0:61         "/>"
+
+==================
+CDATA outside the document element preserves the markup and root
+:cst
+==================
+<![CDATA[<x/>]]><r/>
+---
+
+0:0  - 0:20   document
+0:0  - 0:16     issue: syntax_issue
+0:0  - 0:16       invalid_syntax
+0:0  - 0:16         cdata_outside_root
+0:0  - 0:16           cdata_section
+0:0  - 0:9              "<![CDATA["
+0:9  - 0:13             cdata_text `<x/>`
+0:13 - 0:16             "]]>"
+0:16 - 0:20     root: element
+0:16 - 0:20       empty_element_tag: empty_element_tag
+0:16 - 0:17         "<"
+0:17 - 0:18         name: tag_name
+0:17 - 0:18           local: local_name `r`
+0:18 - 0:20         "/>"
+
+==================
+A CDATA prefix outside the document element cannot be completed
+:cst
+==================
+<![CD
+---
+
+0:0 - 0:5   document
+0:0 - 0:5     issue: syntax_issue
+0:0 - 0:5       invalid_syntax
+0:0 - 0:5         invalid_markup `<![CD`
+0:5 - 0:5     issue: syntax_issue
+0:5 - 0:5       incomplete_syntax
+0:5 - 0:5         missing_root_element
+
+==================
+Missing declaration punctuation does not swallow the document element
+:cst
+==================
+<?xml version '1.0'encoding=UTF-8 standalone=><r/>
+---
+
+0:0  - 0:50   document
+0:0  - 0:46     xml_declaration
+0:0  - 0:5        "<?xml"
+0:6  - 0:19       version_info
+0:6  - 0:13         "version"
+0:14 - 0:14         issue: syntax_issue
+0:14 - 0:14           invalid_syntax
+0:14 - 0:14             missing_declaration_equals
+0:14 - 0:15         "'"
+0:15 - 0:18         value: version_number `1.0`
+0:18 - 0:19         "'"
+0:19 - 0:19       issue: syntax_issue
+0:19 - 0:19         invalid_syntax
+0:19 - 0:19           missing_declaration_separator
+0:19 - 0:33       encoding_decl
+0:19 - 0:27         "encoding"
+0:27 - 0:28         "="
+0:28 - 0:33         issue: syntax_issue
+0:28 - 0:33           invalid_syntax
+0:28 - 0:33             unquoted_declaration_value `UTF-8`
+0:34 - 0:45       standalone_decl
+0:34 - 0:44         "standalone"
+0:44 - 0:45         "="
+0:45 - 0:45         issue: syntax_issue
+0:45 - 0:45           invalid_syntax
+0:45 - 0:45             missing_declaration_value
+0:45 - 0:45       issue: syntax_issue
+0:45 - 0:45         invalid_syntax
+0:45 - 0:45           missing_declaration_close
+0:45 - 0:46       ">"
+0:46 - 0:50     root: element
+0:46 - 0:50       empty_element_tag: empty_element_tag
+0:46 - 0:47         "<"
+0:47 - 0:48         name: tag_name
+0:47 - 0:48           local: local_name `r`
+0:48 - 0:50         "/>"
+
+==================
+Missing final quote stops at the declaration terminator
+:cst
+==================
+<?xml version="1.0?><r/>
+---
+
+0:0  - 0:24   document
+0:0  - 0:20     xml_declaration
+0:0  - 0:5        "<?xml"
+0:6  - 0:18       version_info
+0:6  - 0:13         "version"
+0:13 - 0:14         "="
+0:14 - 0:15         "\""
+0:15 - 0:18         value: version_number `1.0`
+0:18 - 0:18         issue: syntax_issue
+0:18 - 0:18           invalid_syntax
+0:18 - 0:18             missing_declaration_quote
+0:18 - 0:20       "?>"
+0:20 - 0:24     root: element
+0:20 - 0:24       empty_element_tag: empty_element_tag
+0:20 - 0:21         "<"
+0:21 - 0:22         name: tag_name
+0:21 - 0:22           local: local_name `r`
+0:22 - 0:24         "/>"
+
+==================
+An equals sign missing at a real terminator is invalid
+==================
+<?xml version?><r/>
+---
+
+(document
+  (xml_declaration
+    (version_info
+      (syntax_issue
+        (invalid_syntax
+          (missing_declaration_equals)))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Two U+FFFF interruptions keep each keyword fragment and the next declaration item
+==================
+<?xml v￿ersi￿on="1.0" encoding="UTF-8"?><r/>
+---
+
+(document
+  (xml_declaration
+    (version_info
+      (keyword_fragment)
+      (syntax_issue
+        (invalid_syntax
+          (invalid_character)))
+      (keyword_fragment)
+      (syntax_issue
+        (invalid_syntax
+          (invalid_character)))
+      (keyword_fragment)
+      (version_number))
+    (encoding_decl
+      (encoding_name)))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))

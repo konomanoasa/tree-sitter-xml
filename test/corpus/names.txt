@@ -1,0 +1,189 @@
+==================
+Qualified non-ASCII names preserve their local and prefix ranges
+:cst
+==================
+<例:本 xmlns:例="urn:books"><図/></例:本>
+---
+
+0:0  - 0:47   document
+0:0  - 0:47     root: element
+0:0  - 0:31       start_tag: start_tag
+0:0  - 0:1          "<"
+0:1  - 0:8          name: tag_name
+0:1  - 0:4            prefix: prefix `例`
+0:4  - 0:5            ":"
+0:5  - 0:8            local: local_name `本`
+0:9  - 0:30         namespace_declaration
+0:9  - 0:18           name: attribute_name
+0:9  - 0:14             prefix: prefix `xmlns`
+0:14 - 0:15             ":"
+0:15 - 0:18             local: local_name `例`
+0:18 - 0:19           "="
+0:19 - 0:30           value: attribute_value
+0:19 - 0:20             "\""
+0:20 - 0:29             attribute_text `urn:books`
+0:29 - 0:30             "\""
+0:30 - 0:31         ">"
+0:31 - 0:37       element
+0:31 - 0:37         empty_element_tag: empty_element_tag
+0:31 - 0:32           "<"
+0:32 - 0:35           name: tag_name
+0:32 - 0:35             local: local_name `図`
+0:35 - 0:37           "/>"
+0:37 - 0:47       end_tag: end_tag
+0:37 - 0:39         "</"
+0:39 - 0:46         name: tag_name
+0:39 - 0:42           prefix: prefix `例`
+0:42 - 0:43           ":"
+0:43 - 0:46           local: local_name `本`
+0:46 - 0:47         ">"
+
+==================
+An extra colon is retained inside the tag name
+==================
+<a:b:c/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (prefix)
+        (local_name)
+        (syntax_issue
+          (invalid_syntax
+            (extra_colon)))
+        (name_part)))))
+
+==================
+A prefix needs a local name
+==================
+<p:/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (prefix)
+        (syntax_issue
+          (invalid_syntax
+            (missing_local_name)))))))
+
+==================
+A malformed prefix keeps the first colon as its separator
+==================
+<1a:b/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (syntax_issue
+          (invalid_syntax
+            (invalid_name_start)))
+        (local_name)))))
+
+==================
+An adjacent second colon is extra after the missing local name
+==================
+<a::b/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (prefix)
+        (syntax_issue
+          (invalid_syntax
+            (missing_local_name)))
+        (syntax_issue
+          (invalid_syntax
+            (extra_colon)))
+        (name_part)))))
+
+==================
+An extra colon in an attribute name keeps the following name part
+==================
+<r a:b:c="1"/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (attribute
+        (attribute_name
+          (prefix)
+          (local_name)
+          (syntax_issue
+            (invalid_syntax
+              (extra_colon)))
+          (name_part))
+        (attribute_value
+          (attribute_text))))))
+
+==================
+Duplicate namespace declarations keep both values
+==================
+<a xmlns="urn:a" xmlns="urn:b"/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (namespace_declaration
+        (attribute_name
+          (local_name))
+        (attribute_value
+          (attribute_text)))
+      (namespace_declaration
+        (syntax_issue
+          (invalid_syntax
+            (duplicate_attribute
+              (attribute_name
+                (local_name)))))
+        (attribute_value
+          (attribute_text))))))
+
+==================
+U+FFFF interrupts a namespace name without making its fragments a duplicate
+==================
+<r xmlns:p￿q="a" xmlns:pq="b" xmlns:pq="c"/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (namespace_declaration
+        (attribute_name
+          (prefix)
+          (name_fragment)
+          (syntax_issue
+            (invalid_syntax
+              (invalid_character)))
+          (name_fragment))
+        (attribute_value
+          (attribute_text)))
+      (namespace_declaration
+        (attribute_name
+          (prefix)
+          (local_name))
+        (attribute_value
+          (attribute_text)))
+      (namespace_declaration
+        (syntax_issue
+          (invalid_syntax
+            (duplicate_attribute
+              (attribute_name
+                (prefix)
+                (local_name)))))
+        (attribute_value
+          (attribute_text))))))

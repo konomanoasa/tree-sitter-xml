@@ -1,0 +1,213 @@
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import xml from "@konomanoasa/tree-sitter-xml";
+import Parser from "tree-sitter";
+import { createTreeSitter, root } from "../scripts/tree-sitter.js";
+
+function captures(source) {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  const root = parser.parse(source).rootNode;
+  assert.equal(root.hasError, false, root.toString());
+  return new Parser.Query(xml, xml.HIGHLIGHTS_QUERY)
+    .captures(root)
+    .map(({ name, node }) => {
+      assert.equal(node.childCount, 0, node.type);
+      assert.ok(node.startIndex < node.endIndex);
+      return [name, node.text];
+    });
+}
+test("Names retain their roles inside a duplicate attribute issue", () => {
+  assert.deepEqual(captures('<p:a x="1" x="&amp;"/>'), [
+    ["tag.delimiter", "<"],
+    ["module", "p"],
+    ["punctuation.delimiter", ":"],
+    ["tag", "a"],
+    ["tag.attribute", "x"],
+    ["operator", "="],
+    ["punctuation.delimiter", '"'],
+    ["string", "1"],
+    ["punctuation.delimiter", '"'],
+    ["tag.attribute", "x"],
+    ["operator", "="],
+    ["punctuation.delimiter", '"'],
+    ["character.special", "&"],
+    ["character.special", "amp"],
+    ["character.special", ";"],
+    ["punctuation.delimiter", '"'],
+    ["tag.delimiter", "/>"],
+  ]);
+});
+test("Only written name fragments receive the original name's capture", () => {
+  const input =
+    "<?a\0b?><!DOCTYPE r [<!ENTITY c\0d ''><!NOTATION e\0f SYSTEM ''><!ATTLIST r k (g\0h|j) 'j'>]><i\0j k\0l='v'>&m\0n;</r>";
+  const names = captures(input).filter(([, text]) => /^[a-n]$/.test(text));
+  assert.deepEqual(names, [
+    ["keyword", "a"],
+    ["keyword", "b"],
+    ["constant", "c"],
+    ["constant", "d"],
+    ["constant", "e"],
+    ["constant", "f"],
+    ["tag.attribute", "k"],
+    ["constant", "g"],
+    ["constant", "h"],
+    ["constant", "j"],
+    ["string", "j"],
+    ["tag", "i"],
+    ["tag", "j"],
+    ["tag.attribute", "k"],
+    ["tag.attribute", "l"],
+    ["character.special", "m"],
+    ["character.special", "n"],
+  ]);
+});
+
+test("Only written delimiters are captured around unclosed CDATA", () => {
+  assert.deepEqual(captures("<a><![CDATA[&amp;"), [
+    ["tag.delimiter", "<"],
+    ["tag", "a"],
+    ["tag.delimiter", ">"],
+    ["punctuation.delimiter", "<![CDATA["],
+  ]);
+});
+test("An entity declaration and its reference use different captures", () => {
+  assert.deepEqual(
+    captures('<!DOCTYPE a [<!ENTITY b "text">]><a>&b;</a>').filter(
+      ([, text]) => text === "b",
+    ),
+    [
+      ["constant", "b"],
+      ["character.special", "b"],
+    ],
+  );
+});
+
+test("Malformed entity names keep their declaration and reference captures", () => {
+  assert.deepEqual(
+    captures(
+      '<!DOCTYPE r [<!ENTITY a:b ""><!ENTITY % c:d "">%c:d;]><r>&a:b;</r>',
+    ).filter(([, text]) => text.includes(":")),
+    [
+      ["constant", "a:b"],
+      ["constant", "c:d"],
+      ["character.special", "c:d"],
+      ["character.special", "a:b"],
+    ],
+  );
+});
+
+test("the CLI validates capture names and renders tag delimiters while leaving body text uncolored", () => {
+  using runner = createTreeSitter();
+  const captures = join(runner.directory, "captures.txt");
+  const config = join(runner.directory, "highlight.json");
+  const { valid_captures } = JSON.parse(
+    readFileSync(join(root, ".tsqueryrc.json"), "utf8"),
+  );
+  const names = Object.keys(valid_captures.highlights);
+  writeFileSync(captures, `${names.join("\n")}\n`);
+  const firstThemeColor = 17;
+  writeFileSync(
+    config,
+    JSON.stringify({
+      "parser-directories": [runner.directory],
+      theme: Object.fromEntries(
+        names.map((name, index) => [name, index + firstThemeColor]),
+      ),
+    }),
+  );
+  const result = runner.run(
+    [
+      "highlight",
+      "--check",
+      "--grammar-path",
+      ".",
+      "--captures-path",
+      captures,
+      "--config-path",
+      config,
+      "--html",
+      "--layout",
+      "fragment",
+      "--style",
+      "classes",
+    ],
+    {
+      input: "<p>x</p>\n",
+    },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const code = result.stdout.match(/<pre><code>(.*?)<[/]code><[/]pre>/s);
+  assert.ok(code, result.stdout);
+  const spans = code[1].matchAll(
+    /<span class='([^']+)'>([^<]+)<[/]span>|([^<]+)/g,
+  );
+  assert.deepEqual(
+    Array.from(spans, ([, classes = "", text, plain]) => [
+      classes.replaceAll(" ", "."),
+      (text ?? plain)
+        .replaceAll("&lt;", "<")
+        .replaceAll("&gt;", ">")
+        .replaceAll("&amp;", "&"),
+    ]),
+    [
+      ["tag.delimiter", "<"],
+      ["tag", "p"],
+      ["tag.delimiter", ">"],
+      ["", "x"],
+      ["tag.delimiter", "</"],
+      ["tag", "p"],
+      ["tag.delimiter", ">"],
+    ],
+  );
+});
+
+test("Interrupted delimiters retain their roles without capturing the intervening character", () => {
+  assert.deepEqual(captures("<\0?p?\0><r><\0/r>"), [
+    ["punctuation.delimiter", "<"],
+    ["punctuation.delimiter", "?"],
+    ["keyword", "p"],
+    ["punctuation.delimiter", "?"],
+    ["punctuation.delimiter", ">"],
+    ["tag.delimiter", "<"],
+    ["tag", "r"],
+    ["tag.delimiter", ">"],
+    ["tag.delimiter", "<"],
+    ["tag.delimiter", "/"],
+    ["tag", "r"],
+    ["tag.delimiter", ">"],
+  ]);
+});
+
+test("Partial closing delimiters keep their capture within their owner", () => {
+  assert.deepEqual(captures("<!--x--"), [
+    ["comment", "<!--"],
+    ["comment", "x"],
+    ["comment", "--"],
+  ]);
+  assert.deepEqual(captures("<?p?"), [
+    ["punctuation.delimiter", "<?"],
+    ["keyword", "p"],
+    ["punctuation.delimiter", "?"],
+  ]);
+  assert.deepEqual(
+    captures("<!DOCTYPE r [<!ELEMENT r (x?)>]><r/>").filter(
+      ([, text]) => text === "?",
+    ),
+    [],
+  );
+});
+
+test("The closing angle stays with its instruction when the question mark is absent", () => {
+  assert.deepEqual(captures("<?pi><r/>"), [
+    ["punctuation.delimiter", "<?"],
+    ["keyword", "pi"],
+    ["punctuation.delimiter", ">"],
+    ["tag.delimiter", "<"],
+    ["tag", "r"],
+    ["tag.delimiter", "/>"],
+  ]);
+});

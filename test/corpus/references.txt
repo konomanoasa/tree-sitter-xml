@@ -1,0 +1,136 @@
+==================
+Decimal and hexadecimal digits preserve their spelling
+==================
+<a>&#65;&#x10000;</a>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (character_reference
+      (reference_digits))
+    (character_reference
+      (reference_digits))
+    (end_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Invalid character references retain all digits
+==================
+<a>&#0;&#xD800;&#99999999999999999999;</a>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (character_reference
+      (syntax_issue
+        (invalid_syntax
+          (invalid_character_reference
+            (reference_digits)))))
+    (character_reference
+      (syntax_issue
+        (invalid_syntax
+          (invalid_character_reference
+            (reference_digits)))))
+    (character_reference
+      (syntax_issue
+        (invalid_syntax
+          (invalid_character_reference
+            (reference_digits)))))
+    (end_tag
+      (tag_name
+        (local_name)))))
+
+==================
+A following tag terminates a broken reference
+==================
+<a>&#x;&amp</a>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (character_reference
+      (syntax_issue
+        (invalid_syntax
+          (missing_reference_digits))))
+    (entity_reference
+      (entity_name)
+      (syntax_issue
+        (invalid_syntax
+          (missing_semicolon))))
+    (end_tag
+      (tag_name
+        (local_name)))))
+
+==================
+An unfinished numeric prefix may become legal
+==================
+<a>&#0
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (character_reference
+      (syntax_issue
+        (incomplete_syntax
+          (invalid_character_reference
+            (reference_digits))))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_semicolon))))
+    (syntax_issue
+      (incomplete_syntax
+        (missing_end_tag)))))
+
+==================
+An invalid entity name retains its colon and the real semicolon
+:cst
+==================
+<r a="&:x;">&a:b;</r>
+---
+
+0:0  - 0:21   document
+0:0  - 0:21     root: element
+0:0  - 0:12       start_tag: start_tag
+0:0  - 0:1          "<"
+0:1  - 0:2          name: tag_name
+0:1  - 0:2            local: local_name `r`
+0:3  - 0:11         attribute
+0:3  - 0:4            name: attribute_name
+0:3  - 0:4              local: local_name `a`
+0:4  - 0:5            "="
+0:5  - 0:11           value: attribute_value
+0:5  - 0:6              "\""
+0:6  - 0:10             entity_reference
+0:6  - 0:7                "&"
+0:7  - 0:9                issue: syntax_issue
+0:7  - 0:9                  invalid_syntax
+0:7  - 0:9                    invalid_entity_name
+0:7  - 0:9                      entity_name `:x`
+0:9  - 0:10               ";"
+0:10 - 0:11             "\""
+0:11 - 0:12         ">"
+0:12 - 0:17       entity_reference
+0:12 - 0:13         "&"
+0:13 - 0:16         issue: syntax_issue
+0:13 - 0:16           invalid_syntax
+0:13 - 0:16             invalid_entity_name
+0:13 - 0:16               entity_name `a:b`
+0:16 - 0:17         ";"
+0:17 - 0:21       end_tag: end_tag
+0:17 - 0:19         "</"
+0:19 - 0:20         name: tag_name
+0:19 - 0:20           local: local_name `r`
+0:20 - 0:21         ">"

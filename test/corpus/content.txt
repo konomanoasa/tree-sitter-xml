@@ -1,0 +1,229 @@
+==================
+Entity references in attribute and body stop at CDATA
+:cst
+==================
+<a x="&amp;">&amp;<![CDATA[&amp;]]></a>
+---
+
+0:0  - 0:39   document
+0:0  - 0:39     root: element
+0:0  - 0:13       start_tag: start_tag
+0:0  - 0:1          "<"
+0:1  - 0:2          name: tag_name
+0:1  - 0:2            local: local_name `a`
+0:3  - 0:12         attribute
+0:3  - 0:4            name: attribute_name
+0:3  - 0:4              local: local_name `x`
+0:4  - 0:5            "="
+0:5  - 0:12           value: attribute_value
+0:5  - 0:6              "\""
+0:6  - 0:11             entity_reference
+0:6  - 0:7                "&"
+0:7  - 0:10               name: entity_name `amp`
+0:10 - 0:11               ";"
+0:11 - 0:12             "\""
+0:12 - 0:13         ">"
+0:13 - 0:18       entity_reference
+0:13 - 0:14         "&"
+0:14 - 0:17         name: entity_name `amp`
+0:17 - 0:18         ";"
+0:18 - 0:35       cdata_section
+0:18 - 0:27         "<![CDATA["
+0:27 - 0:32         cdata_text `&amp;`
+0:32 - 0:35         "]]>"
+0:35 - 0:39       end_tag: end_tag
+0:35 - 0:37         "</"
+0:37 - 0:38         name: tag_name
+0:37 - 0:38           local: local_name `a`
+0:38 - 0:39         ">"
+
+==================
+Comment and processing instruction delimiters do not become text
+==================
+<a>t<!--ab--><?pi a?b?>z</a>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (text)
+    (comment
+      (comment_text))
+    (processing_instruction
+      (processing_target)
+      (processing_data))
+    (text)
+    (end_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Only the last two brackets close CDATA
+==================
+<a><![CDATA[x]]]></a>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (cdata_section
+      (cdata_text)
+      (cdata_text))
+    (end_tag
+      (tag_name
+        (local_name)))))
+
+==================
+A CDATA prefix at EOF in content can still be completed
+==================
+<a><![CD
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (syntax_issue
+      (incomplete_syntax
+        (invalid_markup)))
+    (syntax_issue
+      (incomplete_syntax
+        (missing_end_tag)))))
+
+==================
+Double hyphens and stray CDATA terminators stay in place
+==================
+<a><!--x--y-->]]></a>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (comment
+      (comment_text)
+      (syntax_issue
+        (invalid_syntax
+          (double_hyphen_in_comment)))
+      (comment_text))
+    (syntax_issue
+      (invalid_syntax
+        (cdata_close_in_text)))
+    (end_tag
+      (tag_name
+        (local_name)))))
+
+==================
+EOF in a comment preserves the open element
+==================
+<a><!--unfinished
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (comment
+      (comment_text)
+      (syntax_issue
+        (incomplete_syntax
+          (missing_comment_close))))
+    (syntax_issue
+      (incomplete_syntax
+        (missing_end_tag)))))
+
+==================
+Reserved PI target differs from an ordinary target
+==================
+<a><?XML?><?xml-stylesheet?></a>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (processing_instruction
+      (syntax_issue
+        (invalid_syntax
+          (reserved_pi_target
+            (processing_target)))))
+    (processing_instruction
+      (processing_target))
+    (end_tag
+      (tag_name
+        (local_name)))))
+
+==================
+A colon invalidates the entire processing target and keeps its data
+:cst
+==================
+<?bad:name data?><r/>
+---
+
+0:0  - 0:21   document
+0:0  - 0:17     processing_instruction
+0:0  - 0:2        "<?"
+0:2  - 0:10       issue: syntax_issue
+0:2  - 0:10         invalid_syntax
+0:2  - 0:10           invalid_pi_target
+0:2  - 0:10             processing_target `bad:name`
+0:11 - 0:15       processing_data `data`
+0:15 - 0:17       "?>"
+0:17 - 0:21     root: element
+0:17 - 0:21       empty_element_tag: empty_element_tag
+0:17 - 0:18         "<"
+0:18 - 0:19         name: tag_name
+0:18 - 0:19           local: local_name `r`
+0:19 - 0:21         "/>"
+
+==================
+Surplus hyphens are grouped before the comment close
+:cst
+==================
+<!--x-----><r/>
+---
+
+0:0  - 0:15   document
+0:0  - 0:11     comment
+0:0  - 0:4        "<!--"
+0:4  - 0:5        comment_text `x`
+0:5  - 0:8        issue: syntax_issue
+0:5  - 0:8          invalid_syntax
+0:5  - 0:8            double_hyphen_in_comment `---`
+0:8  - 0:11       "-->"
+0:11 - 0:15     root: element
+0:11 - 0:15       empty_element_tag: empty_element_tag
+0:11 - 0:12         "<"
+0:12 - 0:13         name: tag_name
+0:12 - 0:13           local: local_name `r`
+0:13 - 0:15         "/>"
+
+==================
+An unfinished processing instruction stops before new markup after its target
+:cst
+==================
+<?p?<r/>
+---
+
+0:0 - 0:8   document
+0:0 - 0:4     processing_instruction
+0:0 - 0:2       "<?"
+0:2 - 0:3       target: processing_target `p`
+0:3 - 0:4       "?"
+0:4 - 0:4       issue: syntax_issue
+0:4 - 0:4         invalid_syntax
+0:4 - 0:4           missing_pi_close
+0:4 - 0:8     root: element
+0:4 - 0:8       empty_element_tag: empty_element_tag
+0:4 - 0:5         "<"
+0:5 - 0:6         name: tag_name
+0:5 - 0:6           local: local_name `r`
+0:6 - 0:8         "/>"
