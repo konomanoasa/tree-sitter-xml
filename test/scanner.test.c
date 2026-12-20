@@ -47,7 +47,7 @@ check(Scanner *s, const char *input, enum Token expected, size_t end) {
   Input in = mock_input(input);
   bool valid[TOKEN_COUNT] = {
     [OPEN] = true,
-    [EMPTY_CLOSE] = true,
+    [SLASH] = true,
     [START_CLOSE] = true,
     [MATCH] = true,
     [STRAY] = true,
@@ -77,7 +77,7 @@ int main(void) {
     &attempted.lexer,
     without_interruption
   ));
-  assert(attempted.index == 3 && attempted.end == 0);
+  assert(attempted.index == 4 && attempted.end == 0);
   check(s, "</a>", INTERRUPTED, 0);
   check(s, "</a>", MATCH, 0);
   assert(!s->used);
@@ -93,7 +93,7 @@ int main(void) {
   assert(s->used == CAPACITY);
   check(s, "<b/>", OPEN, 0);
   assert(s->overflow == 1);
-  check(s, "/>", EMPTY_CLOSE, 2);
+  check(s, "/>", SLASH, 1);
   assert(!s->overflow);
   check(s, "</b>", STRAY, 0);
   check(s, "</a>", MATCH, 0);

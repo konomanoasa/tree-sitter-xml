@@ -120,3 +120,234 @@ A literal less-than sign in a quoted value is invalid
           (syntax_issue
             (invalid_syntax
               (less_than_in_attribute))))))))
+
+==================
+A stray ampersand before the empty close stays inside the tag
+:cst
+==================
+<a&/>
+---
+
+0:0 - 0:5   document
+0:0 - 0:5     root: element
+0:0 - 0:5       empty_element_tag: empty_element_tag
+0:0 - 0:1         "<"
+0:1 - 0:2         name: tag_name
+0:1 - 0:2           local: local_name `a`
+0:2 - 0:3         issue: syntax_issue
+0:2 - 0:3           invalid_syntax
+0:2 - 0:3             unexpected_tag_content `&`
+0:3 - 0:4         "/"
+0:4 - 0:5         ">"
+
+==================
+Extra text in the start and end tags leaves the names paired
+:cst
+==================
+<a ?></a b>
+---
+
+0:0  - 0:11   document
+0:0  - 0:11     root: element
+0:0  - 0:5        start_tag: start_tag
+0:0  - 0:1          "<"
+0:1  - 0:2          name: tag_name
+0:1  - 0:2            local: local_name `a`
+0:3  - 0:4          issue: syntax_issue
+0:3  - 0:4            invalid_syntax
+0:3  - 0:4              unexpected_tag_content `?`
+0:4  - 0:5          ">"
+0:5  - 0:11       end_tag: end_tag
+0:5  - 0:6          "<"
+0:6  - 0:7          "/"
+0:7  - 0:8          name: tag_name
+0:7  - 0:8            local: local_name `a`
+0:9  - 0:10         issue: syntax_issue
+0:9  - 0:10           invalid_syntax
+0:9  - 0:10             unexpected_end_tag_content `b`
+0:10 - 0:11         ">"
+
+==================
+A name after an empty tag slash and a slash in an end tag have distinct owners
+:cst
+==================
+<r><a/x></r/>
+---
+
+0:0  - 0:13   document
+0:0  - 0:13     root: element
+0:0  - 0:3        start_tag: start_tag
+0:0  - 0:1          "<"
+0:1  - 0:2          name: tag_name
+0:1  - 0:2            local: local_name `r`
+0:2  - 0:3          ">"
+0:3  - 0:8        element
+0:3  - 0:8          empty_element_tag: empty_element_tag
+0:3  - 0:4            "<"
+0:4  - 0:5            name: tag_name
+0:4  - 0:5              local: local_name `a`
+0:5  - 0:6            "/"
+0:6  - 0:7            issue: syntax_issue
+0:6  - 0:7              invalid_syntax
+0:6  - 0:7                unexpected_empty_close_content `x`
+0:7  - 0:8            ">"
+0:8  - 0:13       end_tag: end_tag
+0:8  - 0:9          "<"
+0:9  - 0:10         "/"
+0:10 - 0:11         name: tag_name
+0:10 - 0:11           local: local_name `r`
+0:11 - 0:12         issue: syntax_issue
+0:11 - 0:12           invalid_syntax
+0:11 - 0:12             unexpected_end_tag_content `/`
+0:12 - 0:13         ">"
+
+==================
+A quote without a tag name at EOF leaves the close incomplete
+==================
+<"
+---
+
+(document
+  (element
+    (start_tag
+      (syntax_issue
+        (invalid_syntax
+          (missing_tag_name)))
+      (syntax_issue
+        (invalid_syntax
+          (unexpected_tag_content)))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_tag_close))))))
+
+==================
+A stray nameless end tag keeps the extra slash inside its own issue
+==================
+<//>
+---
+
+(document
+  (syntax_issue
+    (invalid_syntax
+      (unexpected_end_tag
+        (end_tag
+          (syntax_issue
+            (invalid_syntax
+              (missing_tag_name)))
+          (syntax_issue
+            (invalid_syntax
+              (unexpected_end_tag_content)))))))
+  (syntax_issue
+    (incomplete_syntax
+      (missing_root_element))))
+
+==================
+An interrupted assignment retains its value and the next namespace declaration
+==================
+<a x?="v" &!xmlns:p="u"/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (attribute
+        (attribute_name
+          (local_name))
+        (syntax_issue
+          (invalid_syntax
+            (unexpected_tag_content)))
+        (attribute_value
+          (attribute_text)))
+      (syntax_issue
+        (invalid_syntax
+          (unexpected_tag_content)))
+      (namespace_declaration
+        (attribute_name
+          (prefix)
+          (local_name))
+        (attribute_value
+          (attribute_text))))))
+
+==================
+Punctuation before a quoted value leaves the missing equals sign visible
+==================
+<a x?'v'/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (attribute
+        (attribute_name
+          (local_name))
+        (syntax_issue
+          (invalid_syntax
+            (unexpected_tag_content)))
+        (syntax_issue
+          (invalid_syntax
+            (missing_equals)))
+        (attribute_value
+          (attribute_text))))))
+
+==================
+An extra quote after the slash leaves the following sibling outside the tag
+==================
+<r><a/"<b/></r>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (element
+      (empty_element_tag
+        (tag_name
+          (local_name))
+        (syntax_issue
+          (invalid_syntax
+            (unexpected_empty_close_content)))
+        (syntax_issue
+          (invalid_syntax
+            (missing_tag_close)))))
+    (element
+      (empty_element_tag
+        (tag_name
+          (local_name))))
+    (end_tag
+      (tag_name
+        (local_name)))))
+
+==================
+An empty tag may still acquire a closing bracket
+==================
+<r/
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_tag_close))))))
+
+==================
+Whitespace interrupts the empty tag close
+==================
+<r / >
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (syntax_issue
+        (invalid_syntax
+          (space_in_empty_close))))))

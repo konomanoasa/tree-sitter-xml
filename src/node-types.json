@@ -1141,6 +1141,11 @@
     }
   },
   {
+    "type": "inconsistent_group_separator",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "internal_subset",
     "named": true,
     "fields": {
@@ -1206,12 +1211,38 @@
     }
   },
   {
-    "type": "invalid_dtd_keyword",
+    "type": "invalid_content_spec",
     "named": true,
     "fields": {},
     "children": {
       "multiple": false,
       "required": true,
+      "types": [
+        {
+          "type": "tag_name",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "invalid_dtd_keyword",
+    "named": true,
+    "fields": {
+      "issue": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "syntax_issue",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
       "types": [
         {
           "type": "keyword_fragment",
@@ -1255,6 +1286,16 @@
         ]
       }
     }
+  },
+  {
+    "type": "invalid_mixed_quantifier",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "invalid_mixed_separator",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "invalid_notation_name",
@@ -1320,6 +1361,10 @@
           "named": true
         },
         {
+          "type": "inconsistent_group_separator",
+          "named": true
+        },
+        {
           "type": "invalid_character",
           "named": true
         },
@@ -1328,7 +1373,15 @@
           "named": true
         },
         {
+          "type": "invalid_content_spec",
+          "named": true
+        },
+        {
           "type": "invalid_declaration_keyword",
+          "named": true
+        },
+        {
+          "type": "invalid_dtd_keyword",
           "named": true
         },
         {
@@ -1348,6 +1401,14 @@
           "named": true
         },
         {
+          "type": "invalid_mixed_quantifier",
+          "named": true
+        },
+        {
+          "type": "invalid_mixed_separator",
+          "named": true
+        },
+        {
           "type": "invalid_name_start",
           "named": true
         },
@@ -1357,6 +1418,10 @@
         },
         {
           "type": "invalid_pi_target",
+          "named": true
+        },
+        {
+          "type": "invalid_pubid_character",
           "named": true
         },
         {
@@ -1373,6 +1438,10 @@
         },
         {
           "type": "misplaced_doctype",
+          "named": true
+        },
+        {
+          "type": "misplaced_pcdata",
           "named": true
         },
         {
@@ -1440,6 +1509,10 @@
           "named": true
         },
         {
+          "type": "missing_dtd_separator",
+          "named": true
+        },
+        {
           "type": "missing_end_tag",
           "named": true
         },
@@ -1488,6 +1561,10 @@
           "named": true
         },
         {
+          "type": "missing_pi_separator",
+          "named": true
+        },
+        {
           "type": "missing_pi_target",
           "named": true
         },
@@ -1528,6 +1605,10 @@
           "named": true
         },
         {
+          "type": "ndata_in_parameter_entity",
+          "named": true
+        },
+        {
           "type": "parameter_reference_in_declaration",
           "named": true
         },
@@ -1544,11 +1625,35 @@
           "named": true
         },
         {
+          "type": "unexpected_declaration_content",
+          "named": true
+        },
+        {
           "type": "unexpected_declaration_item",
           "named": true
         },
         {
+          "type": "unexpected_dtd_content",
+          "named": true
+        },
+        {
+          "type": "unexpected_empty_close_content",
+          "named": true
+        },
+        {
           "type": "unexpected_end_tag",
+          "named": true
+        },
+        {
+          "type": "unexpected_end_tag_content",
+          "named": true
+        },
+        {
+          "type": "unexpected_tag_content",
+          "named": true
+        },
+        {
+          "type": "unknown_declaration_item",
           "named": true
         },
         {
@@ -1577,6 +1682,32 @@
       "types": [
         {
           "type": "doctype",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "misplaced_pcdata",
+    "named": true,
+    "fields": {
+      "issue": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "syntax_issue",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "keyword_fragment",
           "named": true
         }
       ]
@@ -1619,11 +1750,6 @@
   },
   {
     "type": "missing_group_close",
-    "named": true,
-    "fields": {}
-  },
-  {
-    "type": "missing_mixed_star",
     "named": true,
     "fields": {}
   },
@@ -1721,6 +1847,36 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "ndata_in_parameter_entity",
+    "named": true,
+    "fields": {
+      "issue": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "syntax_issue",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "keyword_fragment",
+          "named": true
+        },
+        {
+          "type": "notation_name",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -1877,7 +2033,7 @@
     },
     "children": {
       "multiple": false,
-      "required": true,
+      "required": false,
       "types": [
         {
           "type": "choice",
@@ -2242,6 +2398,16 @@
     }
   },
   {
+    "type": "unexpected_dtd_content",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "unexpected_empty_close_content",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "unexpected_end_tag",
     "named": true,
     "fields": {},
@@ -2251,6 +2417,41 @@
       "types": [
         {
           "type": "end_tag",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "unexpected_end_tag_content",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "unknown_declaration_item",
+    "named": true,
+    "fields": {
+      "issue": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "syntax_issue",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "declaration_fragment",
+          "named": true
+        },
+        {
+          "type": "keyword_fragment",
           "named": true
         }
       ]
@@ -2349,6 +2550,21 @@
     }
   },
   {
+    "type": "version_number",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "decimal_digits",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "xml_declaration",
     "named": true,
     "fields": {
@@ -2385,6 +2601,10 @@
         }
       ]
     }
+  },
+  {
+    "type": "!",
+    "named": false
   },
   {
     "type": "\"",
@@ -2447,6 +2667,10 @@
     "named": false
   },
   {
+    "type": "-",
+    "named": false
+  },
+  {
     "type": "--",
     "named": false
   },
@@ -2455,11 +2679,11 @@
     "named": false
   },
   {
-    "type": "/",
+    "type": ".",
     "named": false
   },
   {
-    "type": "/>",
+    "type": "/",
     "named": false
   },
   {
@@ -2479,42 +2703,6 @@
     "named": false
   },
   {
-    "type": "<!ATTLIST",
-    "named": false
-  },
-  {
-    "type": "<!DOCTYPE",
-    "named": false
-  },
-  {
-    "type": "<!ELEMENT",
-    "named": false
-  },
-  {
-    "type": "<!ENTITY",
-    "named": false
-  },
-  {
-    "type": "<!NOTATION",
-    "named": false
-  },
-  {
-    "type": "<![CDATA[",
-    "named": false
-  },
-  {
-    "type": "</",
-    "named": false
-  },
-  {
-    "type": "<?",
-    "named": false
-  },
-  {
-    "type": "<?xml",
-    "named": false
-  },
-  {
     "type": "=",
     "named": false
   },
@@ -2527,7 +2715,7 @@
     "named": false
   },
   {
-    "type": "?>",
+    "type": "A",
     "named": false
   },
   {
@@ -2535,11 +2723,103 @@
     "named": false
   },
   {
+    "type": "AT",
+    "named": false
+  },
+  {
+    "type": "ATI",
+    "named": false
+  },
+  {
+    "type": "ATIO",
+    "named": false
+  },
+  {
+    "type": "ATT",
+    "named": false
+  },
+  {
+    "type": "ATTL",
+    "named": false
+  },
+  {
+    "type": "ATTLI",
+    "named": false
+  },
+  {
+    "type": "ATTLIS",
+    "named": false
+  },
+  {
+    "type": "ATTLIST",
+    "named": false
+  },
+  {
     "type": "CDATA",
     "named": false
   },
   {
+    "type": "DOCTYPE",
+    "named": false
+  },
+  {
+    "type": "E",
+    "named": false
+  },
+  {
+    "type": "EL",
+    "named": false
+  },
+  {
+    "type": "ELE",
+    "named": false
+  },
+  {
+    "type": "ELEM",
+    "named": false
+  },
+  {
+    "type": "ELEME",
+    "named": false
+  },
+  {
+    "type": "ELEMEN",
+    "named": false
+  },
+  {
+    "type": "ELEMENT",
+    "named": false
+  },
+  {
+    "type": "EM",
+    "named": false
+  },
+  {
+    "type": "EME",
+    "named": false
+  },
+  {
+    "type": "EMEN",
+    "named": false
+  },
+  {
     "type": "EMPTY",
+    "named": false
+  },
+  {
+    "type": "EN",
+    "named": false
+  },
+  {
+    "type": "ENT",
+    "named": false
+  },
+  {
+    "type": "ENTI",
+    "named": false
+  },
+  {
+    "type": "ENTIT",
     "named": false
   },
   {
@@ -2548,6 +2828,10 @@
   },
   {
     "type": "ENTITY",
+    "named": false
+  },
+  {
+    "type": "I",
     "named": false
   },
   {
@@ -2563,6 +2847,62 @@
     "named": false
   },
   {
+    "type": "IO",
+    "named": false
+  },
+  {
+    "type": "IS",
+    "named": false
+  },
+  {
+    "type": "IT",
+    "named": false
+  },
+  {
+    "type": "L",
+    "named": false
+  },
+  {
+    "type": "LE",
+    "named": false
+  },
+  {
+    "type": "LEM",
+    "named": false
+  },
+  {
+    "type": "LEME",
+    "named": false
+  },
+  {
+    "type": "LEMEN",
+    "named": false
+  },
+  {
+    "type": "LI",
+    "named": false
+  },
+  {
+    "type": "LIS",
+    "named": false
+  },
+  {
+    "type": "M",
+    "named": false
+  },
+  {
+    "type": "ME",
+    "named": false
+  },
+  {
+    "type": "MEN",
+    "named": false
+  },
+  {
+    "type": "N",
+    "named": false
+  },
+  {
     "type": "NDATA",
     "named": false
   },
@@ -2575,7 +2915,67 @@
     "named": false
   },
   {
+    "type": "NO",
+    "named": false
+  },
+  {
+    "type": "NOT",
+    "named": false
+  },
+  {
+    "type": "NOTA",
+    "named": false
+  },
+  {
+    "type": "NOTAT",
+    "named": false
+  },
+  {
+    "type": "NOTATI",
+    "named": false
+  },
+  {
+    "type": "NOTATIO",
+    "named": false
+  },
+  {
     "type": "NOTATION",
+    "named": false
+  },
+  {
+    "type": "NT",
+    "named": false
+  },
+  {
+    "type": "NTI",
+    "named": false
+  },
+  {
+    "type": "NTIT",
+    "named": false
+  },
+  {
+    "type": "O",
+    "named": false
+  },
+  {
+    "type": "OT",
+    "named": false
+  },
+  {
+    "type": "OTA",
+    "named": false
+  },
+  {
+    "type": "OTAT",
+    "named": false
+  },
+  {
+    "type": "OTATI",
+    "named": false
+  },
+  {
+    "type": "OTATIO",
     "named": false
   },
   {
@@ -2583,7 +2983,71 @@
     "named": false
   },
   {
+    "type": "S",
+    "named": false
+  },
+  {
     "type": "SYSTEM",
+    "named": false
+  },
+  {
+    "type": "T",
+    "named": false
+  },
+  {
+    "type": "TA",
+    "named": false
+  },
+  {
+    "type": "TAT",
+    "named": false
+  },
+  {
+    "type": "TATI",
+    "named": false
+  },
+  {
+    "type": "TATIO",
+    "named": false
+  },
+  {
+    "type": "TI",
+    "named": false
+  },
+  {
+    "type": "TIO",
+    "named": false
+  },
+  {
+    "type": "TIT",
+    "named": false
+  },
+  {
+    "type": "TL",
+    "named": false
+  },
+  {
+    "type": "TLI",
+    "named": false
+  },
+  {
+    "type": "TLIS",
+    "named": false
+  },
+  {
+    "type": "TT",
+    "named": false
+  },
+  {
+    "type": "TTL",
+    "named": false
+  },
+  {
+    "type": "TTLI",
+    "named": false
+  },
+  {
+    "type": "TTLIS",
     "named": false
   },
   {
@@ -2592,10 +3056,6 @@
   },
   {
     "type": "]",
-    "named": false
-  },
-  {
-    "type": "]]>",
     "named": false
   },
   {
@@ -2612,6 +3072,10 @@
   },
   {
     "type": "comment_text",
+    "named": true
+  },
+  {
+    "type": "decimal_digits",
     "named": true
   },
   {
@@ -2644,6 +3108,10 @@
   },
   {
     "type": "invalid_name_start",
+    "named": true
+  },
+  {
+    "type": "invalid_pubid_character",
     "named": true
   },
   {
@@ -2719,6 +3187,10 @@
     "named": true
   },
   {
+    "type": "missing_dtd_separator",
+    "named": true
+  },
+  {
     "type": "missing_end_tag",
     "named": true
   },
@@ -2747,7 +3219,15 @@
     "named": true
   },
   {
+    "type": "missing_mixed_star",
+    "named": true
+  },
+  {
     "type": "missing_pi_close",
+    "named": true
+  },
+  {
+    "type": "missing_pi_separator",
     "named": true
   },
   {
@@ -2819,16 +3299,24 @@
     "named": true
   },
   {
+    "type": "unexpected_declaration_content",
+    "named": true
+  },
+  {
+    "type": "unexpected_tag_content",
+    "named": true
+  },
+  {
     "type": "version",
     "named": false
   },
   {
-    "type": "version_number",
+    "type": "whitespace",
     "named": true
   },
   {
-    "type": "whitespace",
-    "named": true
+    "type": "xml",
+    "named": false
   },
   {
     "type": "yes",

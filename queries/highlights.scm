@@ -26,7 +26,6 @@
     ] @tag.delimiter)
   (end_tag
     [
-      "</"
       "<"
       "/"
       ">"
@@ -34,7 +33,6 @@
   (empty_element_tag
     [
       "<"
-      "/>"
       "/"
       ">"
     ] @tag.delimiter)
@@ -42,11 +40,13 @@
 
 "=" @operator
 
+(version_number
+  _ @string)
+
 [
   (attribute_text)
   (literal_text)
   (declaration_fragment)
-  (version_number)
   (encoding_name)
   "yes"
   "no"
@@ -100,12 +100,10 @@
 [
   (processing_target
     !issue)
-  "<?xml"
-  "<!DOCTYPE"
-  "<!ELEMENT"
-  "<!ATTLIST"
-  "<!ENTITY"
-  "<!NOTATION"
+  "xml"
+  "DOCTYPE"
+  "ELEMENT"
+  "ATTLIST"
   "SYSTEM"
   "PUBLIC"
   "NDATA"
@@ -156,10 +154,6 @@
 
 [
   ":"
-  "<?"
-  "?>"
-  "<![CDATA["
-  "]]>"
   "["
   "]"
   "("
@@ -168,8 +162,25 @@
 ] @punctuation.delimiter
 
 [
+  (cdata_section
+    [
+      "<"
+      "!"
+      ">"
+    ] @punctuation.delimiter)
+  (invalid_dtd_keyword
+    [
+      "<"
+      "!"
+    ] @punctuation.delimiter)
+  (invalid_markup
+    [
+      "<"
+      "!"
+    ] @punctuation.delimiter)
   (xml_declaration
     [
+      "<"
       "?"
       ">"
     ] @punctuation.delimiter)
@@ -180,13 +191,33 @@
       ">"
     ] @punctuation.delimiter)
   (doctype
-    ">" @punctuation.delimiter)
+    [
+      "<"
+      "!"
+      ">"
+    ] @punctuation.delimiter)
   (element_decl
-    ">" @punctuation.delimiter)
+    [
+      "<"
+      "!"
+      ">"
+    ] @punctuation.delimiter)
   (attlist_decl
-    ">" @punctuation.delimiter)
+    [
+      "<"
+      "!"
+      ">"
+    ] @punctuation.delimiter)
   (entity_decl
-    ">" @punctuation.delimiter)
+    [
+      "<"
+      "!"
+      ">"
+    ] @punctuation.delimiter)
   (notation_decl
-    ">" @punctuation.delimiter)
+    [
+      "<"
+      "!"
+      ">"
+    ] @punctuation.delimiter)
 ]

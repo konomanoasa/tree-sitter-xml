@@ -28,11 +28,18 @@ Entity references in attribute and body stop at CDATA
 0:14 - 0:17         name: entity_name `amp`
 0:17 - 0:18         ";"
 0:18 - 0:35       cdata_section
-0:18 - 0:27         "<![CDATA["
+0:18 - 0:19         "<"
+0:19 - 0:20         "!"
+0:20 - 0:21         "["
+0:21 - 0:26         "CDATA"
+0:26 - 0:27         "["
 0:27 - 0:32         cdata_text `&amp;`
-0:32 - 0:35         "]]>"
+0:32 - 0:33         "]"
+0:33 - 0:34         "]"
+0:34 - 0:35         ">"
 0:35 - 0:39       end_tag: end_tag
-0:35 - 0:37         "</"
+0:35 - 0:36         "<"
+0:36 - 0:37         "/"
 0:37 - 0:38         name: tag_name
 0:37 - 0:38           local: local_name `a`
 0:38 - 0:39         ">"
@@ -71,7 +78,6 @@ Only the last two brackets close CDATA
       (tag_name
         (local_name)))
     (cdata_section
-      (cdata_text)
       (cdata_text))
     (end_tag
       (tag_name
@@ -170,19 +176,95 @@ A colon invalidates the entire processing target and keeps its data
 
 0:0  - 0:21   document
 0:0  - 0:17     processing_instruction
-0:0  - 0:2        "<?"
+0:0  - 0:1        "<"
+0:1  - 0:2        "?"
 0:2  - 0:10       issue: syntax_issue
 0:2  - 0:10         invalid_syntax
 0:2  - 0:10           invalid_pi_target
 0:2  - 0:10             processing_target `bad:name`
 0:11 - 0:15       processing_data `data`
-0:15 - 0:17       "?>"
+0:15 - 0:16       "?"
+0:16 - 0:17       ">"
 0:17 - 0:21     root: element
 0:17 - 0:21       empty_element_tag: empty_element_tag
 0:17 - 0:18         "<"
 0:18 - 0:19         name: tag_name
 0:18 - 0:19           local: local_name `r`
-0:19 - 0:21         "/>"
+0:19 - 0:20         "/"
+0:20 - 0:21         ">"
+
+==================
+A PI without a separator keeps the data up to the first complete closing delimiter
+:cst
+==================
+<?p?x?><?p??><r/>
+---
+
+0:0  - 0:17   document
+0:0  - 0:7      processing_instruction
+0:0  - 0:1        "<"
+0:1  - 0:2        "?"
+0:2  - 0:3        target: processing_target `p`
+0:3  - 0:3        issue: syntax_issue
+0:3  - 0:3          invalid_syntax
+0:3  - 0:3            missing_pi_separator
+0:3  - 0:5        processing_data `?x`
+0:5  - 0:6        "?"
+0:6  - 0:7        ">"
+0:7  - 0:13     processing_instruction
+0:7  - 0:8        "<"
+0:8  - 0:9        "?"
+0:9  - 0:10       target: processing_target `p`
+0:10 - 0:10       issue: syntax_issue
+0:10 - 0:10         invalid_syntax
+0:10 - 0:10           missing_pi_separator
+0:10 - 0:11       processing_data `?`
+0:11 - 0:12       "?"
+0:12 - 0:13       ">"
+0:13 - 0:17     root: element
+0:13 - 0:17       empty_element_tag: empty_element_tag
+0:13 - 0:14         "<"
+0:14 - 0:15         name: tag_name
+0:14 - 0:15           local: local_name `r`
+0:15 - 0:16         "/"
+0:16 - 0:17         ">"
+
+==================
+PI separator issues are independent of invalid and reserved targets
+==================
+<!DOCTYPE r [<?bad:name=1?>]><r><?XML!data?></r>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (processing_instruction
+        (syntax_issue
+          (invalid_syntax
+            (invalid_pi_target
+              (processing_target))))
+        (syntax_issue
+          (invalid_syntax
+            (missing_pi_separator)))
+        (processing_data))))
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (processing_instruction
+      (syntax_issue
+        (invalid_syntax
+          (reserved_pi_target
+            (processing_target))))
+      (syntax_issue
+        (invalid_syntax
+          (missing_pi_separator)))
+      (processing_data))
+    (end_tag
+      (tag_name
+        (local_name)))))
 
 ==================
 Surplus hyphens are grouped before the comment close
@@ -204,7 +286,8 @@ Surplus hyphens are grouped before the comment close
 0:11 - 0:12         "<"
 0:12 - 0:13         name: tag_name
 0:12 - 0:13           local: local_name `r`
-0:13 - 0:15         "/>"
+0:13 - 0:14         "/"
+0:14 - 0:15         ">"
 
 ==================
 An unfinished processing instruction stops before new markup after its target
@@ -215,7 +298,8 @@ An unfinished processing instruction stops before new markup after its target
 
 0:0 - 0:8   document
 0:0 - 0:4     processing_instruction
-0:0 - 0:2       "<?"
+0:0 - 0:1       "<"
+0:1 - 0:2       "?"
 0:2 - 0:3       target: processing_target `p`
 0:3 - 0:4       "?"
 0:4 - 0:4       issue: syntax_issue
@@ -226,4 +310,27 @@ An unfinished processing instruction stops before new markup after its target
 0:4 - 0:5         "<"
 0:5 - 0:6         name: tag_name
 0:5 - 0:6           local: local_name `r`
-0:6 - 0:8         "/>"
+0:6 - 0:7         "/"
+0:7 - 0:8         ">"
+
+==================
+Malformed declaration does not swallow a sibling
+==================
+<r><!unknown><ok/></r>
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (syntax_issue
+      (invalid_syntax
+        (invalid_markup)))
+    (element
+      (empty_element_tag
+        (tag_name
+          (local_name))))
+    (end_tag
+      (tag_name
+        (local_name)))))

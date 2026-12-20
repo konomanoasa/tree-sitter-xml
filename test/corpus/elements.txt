@@ -48,7 +48,8 @@ Ancestor end interrupts the innermost element
 0:6  - 0:6            invalid_syntax
 0:6  - 0:6              missing_end_tag
 0:6  - 0:10       end_tag: end_tag
-0:6  - 0:8          "</"
+0:6  - 0:7          "<"
+0:7  - 0:8          "/"
 0:8  - 0:9          name: tag_name
 0:8  - 0:9            local: local_name `a`
 0:9  - 0:10         ">"
@@ -130,3 +131,46 @@ A lone less-than sign after the document element can still become markup
             (syntax_issue
               (incomplete_syntax
                 (missing_tag_close)))))))))
+
+==================
+A partial end name matches the open prefix at EOF
+==================
+<abc></a
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (end_tag
+      (tag_name
+        (local_name))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_tag_close))))))
+
+==================
+A partial end name at EOF can still close the innermost element before its exact ancestor
+==================
+<a><ab></a
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name
+        (local_name)))
+    (element
+      (start_tag
+        (tag_name
+          (local_name)))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_end_tag))))
+    (end_tag
+      (tag_name
+        (local_name))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_tag_close))))))

@@ -30,7 +30,8 @@ Repeated attribute preserves both quoted values
 0:11 - 0:12             "\""
 0:12 - 0:13             attribute_text `2`
 0:13 - 0:14             "\""
-0:14 - 0:16         "/>"
+0:14 - 0:15         "/"
+0:15 - 0:16         ">"
 
 ==================
 Names and namespace declarations retain prefixes
@@ -60,3 +61,42 @@ Names and namespace declarations retain prefixes
         (attribute_name
           (local_name))
         (attribute_value)))))
+
+==================
+Attribute assignment without a name stays on its tag
+==================
+<a ="x"/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (attribute
+        (syntax_issue
+          (invalid_syntax
+            (missing_attribute_name)))
+        (attribute_value
+          (attribute_text))))))
+
+==================
+An unnamed assignment directly after the tag name also lacks its separator
+==================
+<a="x"/>
+---
+
+(document
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name))
+      (syntax_issue
+        (invalid_syntax
+          (missing_attribute_separator)))
+      (attribute
+        (syntax_issue
+          (invalid_syntax
+            (missing_attribute_name)))
+        (attribute_value
+          (attribute_text))))))

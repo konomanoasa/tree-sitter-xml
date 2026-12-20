@@ -29,9 +29,11 @@ Qualified non-ASCII names preserve their local and prefix ranges
 0:31 - 0:32           "<"
 0:32 - 0:35           name: tag_name
 0:32 - 0:35             local: local_name `図`
-0:35 - 0:37           "/>"
+0:35 - 0:36           "/"
+0:36 - 0:37           ">"
 0:37 - 0:47       end_tag: end_tag
-0:37 - 0:39         "</"
+0:37 - 0:38         "<"
+0:38 - 0:39         "/"
 0:39 - 0:46         name: tag_name
 0:39 - 0:42           prefix: prefix `例`
 0:42 - 0:43           ":"

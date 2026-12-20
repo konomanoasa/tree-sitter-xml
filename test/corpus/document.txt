@@ -8,12 +8,17 @@ XML declaration and surrounding misc keep their positions
 
 0:0  - 1:26   document
 0:0  - 0:55     xml_declaration
-0:0  - 0:5        "<?xml"
+0:0  - 0:1        "<"
+0:1  - 0:2        "?"
+0:2  - 0:5        "xml"
 0:6  - 0:19       version_info
 0:6  - 0:13         "version"
 0:13 - 0:14         "="
 0:14 - 0:15         "\""
-0:15 - 0:18         value: version_number `1.0`
+0:15 - 0:18         value: version_number
+0:15 - 0:16           decimal_digits `1`
+0:16 - 0:17           "."
+0:17 - 0:18           decimal_digits `0`
 0:18 - 0:19         "\""
 0:20 - 0:36       encoding_decl
 0:20 - 0:28         "encoding"
@@ -28,7 +33,8 @@ XML declaration and surrounding misc keep their positions
 0:49 - 0:52         value: standalone_value
 0:49 - 0:52           "yes"
 0:52 - 0:53         "\""
-0:53 - 0:55       "?>"
+0:53 - 0:54       "?"
+0:54 - 0:55       ">"
 0:55 - 1:0      whitespace
 0:55 - 0:56       `\n`
 1:0  - 1:13     comment
@@ -40,11 +46,14 @@ XML declaration and surrounding misc keep their positions
 1:13 - 1:14         "<"
 1:14 - 1:15         name: tag_name
 1:14 - 1:15           local: local_name `a`
-1:15 - 1:17         "/>"
+1:15 - 1:16         "/"
+1:16 - 1:17         ">"
 1:17 - 1:26     processing_instruction
-1:17 - 1:19       "<?"
+1:17 - 1:18       "<"
+1:18 - 1:19       "?"
 1:19 - 1:24       target: processing_target `after`
-1:24 - 1:26       "?>"
+1:24 - 1:25       "?"
+1:25 - 1:26       ">"
 
 ==================
 A stylesheet instruction is distinct from a declaration
@@ -88,7 +97,9 @@ Standalone must follow encoding
 (document
   (xml_declaration
     (version_info
-      (version_number))
+      (version_number
+        (decimal_digits)
+        (decimal_digits)))
     (standalone_decl
       (standalone_value))
     (syntax_issue
@@ -168,7 +179,9 @@ Invalid suffixes belong to the entire declaration value
 
 0:0  - 0:61   document
 0:0  - 0:57     xml_declaration
-0:0  - 0:5        "<?xml"
+0:0  - 0:1        "<"
+0:1  - 0:2        "?"
+0:2  - 0:5        "xml"
 0:6  - 0:20       version_info
 0:6  - 0:13         "version"
 0:13 - 0:14         "="
@@ -193,13 +206,15 @@ Invalid suffixes belong to the entire declaration value
 0:50 - 0:54           invalid_syntax
 0:50 - 0:54             invalid_standalone `yes!`
 0:54 - 0:55         "\""
-0:55 - 0:57       "?>"
+0:55 - 0:56       "?"
+0:56 - 0:57       ">"
 0:57 - 0:61     root: element
 0:57 - 0:61       empty_element_tag: empty_element_tag
 0:57 - 0:58         "<"
 0:58 - 0:59         name: tag_name
 0:58 - 0:59           local: local_name `a`
-0:59 - 0:61         "/>"
+0:59 - 0:60         "/"
+0:60 - 0:61         ">"
 
 ==================
 CDATA outside the document element preserves the markup and root
@@ -213,15 +228,22 @@ CDATA outside the document element preserves the markup and root
 0:0  - 0:16       invalid_syntax
 0:0  - 0:16         cdata_outside_root
 0:0  - 0:16           cdata_section
-0:0  - 0:9              "<![CDATA["
+0:0  - 0:1              "<"
+0:1  - 0:2              "!"
+0:2  - 0:3              "["
+0:3  - 0:8              "CDATA"
+0:8  - 0:9              "["
 0:9  - 0:13             cdata_text `<x/>`
-0:13 - 0:16             "]]>"
+0:13 - 0:14             "]"
+0:14 - 0:15             "]"
+0:15 - 0:16             ">"
 0:16 - 0:20     root: element
 0:16 - 0:20       empty_element_tag: empty_element_tag
 0:16 - 0:17         "<"
 0:17 - 0:18         name: tag_name
 0:17 - 0:18           local: local_name `r`
-0:18 - 0:20         "/>"
+0:18 - 0:19         "/"
+0:19 - 0:20         ">"
 
 ==================
 A CDATA prefix outside the document element cannot be completed
@@ -247,14 +269,19 @@ Missing declaration punctuation does not swallow the document element
 
 0:0  - 0:50   document
 0:0  - 0:46     xml_declaration
-0:0  - 0:5        "<?xml"
+0:0  - 0:1        "<"
+0:1  - 0:2        "?"
+0:2  - 0:5        "xml"
 0:6  - 0:19       version_info
 0:6  - 0:13         "version"
 0:14 - 0:14         issue: syntax_issue
 0:14 - 0:14           invalid_syntax
 0:14 - 0:14             missing_declaration_equals
 0:14 - 0:15         "'"
-0:15 - 0:18         value: version_number `1.0`
+0:15 - 0:18         value: version_number
+0:15 - 0:16           decimal_digits `1`
+0:16 - 0:17           "."
+0:17 - 0:18           decimal_digits `0`
 0:18 - 0:19         "'"
 0:19 - 0:19       issue: syntax_issue
 0:19 - 0:19         invalid_syntax
@@ -280,7 +307,8 @@ Missing declaration punctuation does not swallow the document element
 0:46 - 0:47         "<"
 0:47 - 0:48         name: tag_name
 0:47 - 0:48           local: local_name `r`
-0:48 - 0:50         "/>"
+0:48 - 0:49         "/"
+0:49 - 0:50         ">"
 
 ==================
 Missing final quote stops at the declaration terminator
@@ -291,22 +319,29 @@ Missing final quote stops at the declaration terminator
 
 0:0  - 0:24   document
 0:0  - 0:20     xml_declaration
-0:0  - 0:5        "<?xml"
+0:0  - 0:1        "<"
+0:1  - 0:2        "?"
+0:2  - 0:5        "xml"
 0:6  - 0:18       version_info
 0:6  - 0:13         "version"
 0:13 - 0:14         "="
 0:14 - 0:15         "\""
-0:15 - 0:18         value: version_number `1.0`
+0:15 - 0:18         value: version_number
+0:15 - 0:16           decimal_digits `1`
+0:16 - 0:17           "."
+0:17 - 0:18           decimal_digits `0`
 0:18 - 0:18         issue: syntax_issue
 0:18 - 0:18           invalid_syntax
 0:18 - 0:18             missing_declaration_quote
-0:18 - 0:20       "?>"
+0:18 - 0:19       "?"
+0:19 - 0:20       ">"
 0:20 - 0:24     root: element
 0:20 - 0:24       empty_element_tag: empty_element_tag
 0:20 - 0:21         "<"
 0:21 - 0:22         name: tag_name
 0:21 - 0:22           local: local_name `r`
-0:22 - 0:24         "/>"
+0:22 - 0:23         "/"
+0:23 - 0:24         ">"
 
 ==================
 An equals sign missing at a real terminator is invalid
@@ -320,6 +355,64 @@ An equals sign missing at a real terminator is invalid
       (syntax_issue
         (invalid_syntax
           (missing_declaration_equals)))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+A missing version assignment leaves the next item and its stray punctuation intact
+==================
+<?xml version encoding$ ="UTF-8" standalone="yes"?><r/>
+---
+
+(document
+  (xml_declaration
+    (version_info
+      (syntax_issue
+        (invalid_syntax
+          (missing_declaration_equals))))
+    (encoding_decl
+      (syntax_issue
+        (invalid_syntax
+          (unexpected_declaration_content)))
+      (encoding_name))
+    (standalone_decl
+      (standalone_value)))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Unknown declaration items preserve their values and the order of known items
+==================
+<?xml versionx="1" vx='2' version="1.0" foo='x' encoding='UTF-8'?><r/>
+---
+
+(document
+  (xml_declaration
+    (syntax_issue
+      (invalid_syntax
+        (unknown_declaration_item
+          (keyword_fragment)
+          (declaration_fragment))))
+    (syntax_issue
+      (invalid_syntax
+        (unknown_declaration_item
+          (keyword_fragment)
+          (declaration_fragment))))
+    (version_info
+      (version_number
+        (decimal_digits)
+        (decimal_digits)))
+    (syntax_issue
+      (invalid_syntax
+        (unknown_declaration_item
+          (keyword_fragment)
+          (declaration_fragment))))
+    (encoding_decl
+      (encoding_name)))
   (element
     (empty_element_tag
       (tag_name
@@ -343,10 +436,34 @@ Two U+FFFF interruptions keep each keyword fragment and the next declaration ite
         (invalid_syntax
           (invalid_character)))
       (keyword_fragment)
-      (version_number))
+      (version_number
+        (decimal_digits)
+        (decimal_digits)))
     (encoding_decl
       (encoding_name)))
   (element
     (empty_element_tag
       (tag_name
         (local_name)))))
+
+==================
+An incomplete XML version retains each missing delimiter
+==================
+<?xml version="
+---
+
+(document
+  (xml_declaration
+    (version_info
+      (syntax_issue
+        (incomplete_syntax
+          (missing_declaration_value)))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_declaration_quote))))
+    (syntax_issue
+      (incomplete_syntax
+        (missing_declaration_close))))
+  (syntax_issue
+    (incomplete_syntax
+      (missing_root_element))))

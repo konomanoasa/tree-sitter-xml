@@ -150,7 +150,7 @@ export function createTreeSitter() {
   };
 }
 
-export function tokenName(name) {
+export function tokenName({ name }) {
   return name.replace(/^_/, "").toUpperCase();
 }
 
@@ -161,9 +161,10 @@ function tokenHeader(externals) {
     "#define TREE_SITTER_XML_TOKENS_H",
     "",
     "enum Token {",
-    ...externals.map(({ name }) => `  ${tokenName(name)},`),
-    "  TOKEN_COUNT",
+    ...externals.map((external) => `  ${tokenName(external)},`),
+    "  TOKEN_COUNT,",
     "};",
+    "",
     "#endif",
     "",
   ].join("\n");

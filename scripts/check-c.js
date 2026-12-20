@@ -123,8 +123,8 @@ function checkExternalTokenOrder(clang, directory) {
     readFileSync(join(root, "src/grammar.json"), "utf8"),
   );
   const assertions = grammar.externals.map(
-    ({ name }, index) =>
-      `typedef char external_${index}[${tokenName(name)} == ${index} ? 1 : -1];`,
+    (external, index) =>
+      `typedef char external_${index}[${tokenName(external)} == ${index} ? 1 : -1];`,
   );
   assertions.push(
     `typedef char external_count[TOKEN_COUNT == ${grammar.externals.length} ? 1 : -1];`,

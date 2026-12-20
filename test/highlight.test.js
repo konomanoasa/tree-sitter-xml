@@ -37,7 +37,8 @@ test("Names retain their roles inside a duplicate attribute issue", () => {
     ["character.special", "amp"],
     ["character.special", ";"],
     ["punctuation.delimiter", '"'],
-    ["tag.delimiter", "/>"],
+    ["tag.delimiter", "/"],
+    ["tag.delimiter", ">"],
   ]);
 });
 test("Only written name fragments receive the original name's capture", () => {
@@ -65,12 +66,51 @@ test("Only written name fragments receive the original name's capture", () => {
   ]);
 });
 
-test("Only written delimiters are captured around unclosed CDATA", () => {
+test("XML and DTD opening punctuation is separate from each keyword", () => {
+  const source =
+    "<?xml version='1.0'?><!DOCTYPE r [<!ELEMENT r EMPTY><!ATTLIST r><!ENTITY e ''><!NOTATION n PUBLIC 'p'>]><r/>";
+  assert.deepEqual(
+    captures(source).filter(
+      ([name, text]) =>
+        name === "keyword" ||
+        (name === "punctuation.delimiter" && ["<", "!", "?"].includes(text)),
+    ),
+    [
+      ["punctuation.delimiter", "<"],
+      ["punctuation.delimiter", "?"],
+      ["keyword", "xml"],
+      ["punctuation.delimiter", "?"],
+      ["punctuation.delimiter", "<"],
+      ["punctuation.delimiter", "!"],
+      ["keyword", "DOCTYPE"],
+      ["punctuation.delimiter", "<"],
+      ["punctuation.delimiter", "!"],
+      ["keyword", "ELEMENT"],
+      ["keyword", "EMPTY"],
+      ["punctuation.delimiter", "<"],
+      ["punctuation.delimiter", "!"],
+      ["keyword", "ATTLIST"],
+      ["punctuation.delimiter", "<"],
+      ["punctuation.delimiter", "!"],
+      ["keyword", "ENTITY"],
+      ["punctuation.delimiter", "<"],
+      ["punctuation.delimiter", "!"],
+      ["keyword", "NOTATION"],
+      ["keyword", "PUBLIC"],
+    ],
+  );
+});
+
+test("Unclosed CDATA keeps its opening punctuation and keyword", () => {
   assert.deepEqual(captures("<a><![CDATA[&amp;"), [
     ["tag.delimiter", "<"],
     ["tag", "a"],
     ["tag.delimiter", ">"],
-    ["punctuation.delimiter", "<![CDATA["],
+    ["punctuation.delimiter", "<"],
+    ["punctuation.delimiter", "!"],
+    ["punctuation.delimiter", "["],
+    ["keyword", "CDATA"],
+    ["punctuation.delimiter", "["],
   ]);
 });
 test("An entity declaration and its reference use different captures", () => {
@@ -158,7 +198,8 @@ test("the CLI validates capture names and renders tag delimiters while leaving b
       ["tag", "p"],
       ["tag.delimiter", ">"],
       ["", "x"],
-      ["tag.delimiter", "</"],
+      ["tag.delimiter", "<"],
+      ["tag.delimiter", "/"],
       ["tag", "p"],
       ["tag.delimiter", ">"],
     ],
@@ -189,7 +230,8 @@ test("Partial closing delimiters keep their capture within their owner", () => {
     ["comment", "--"],
   ]);
   assert.deepEqual(captures("<?p?"), [
-    ["punctuation.delimiter", "<?"],
+    ["punctuation.delimiter", "<"],
+    ["punctuation.delimiter", "?"],
     ["keyword", "p"],
     ["punctuation.delimiter", "?"],
   ]);
@@ -203,11 +245,13 @@ test("Partial closing delimiters keep their capture within their owner", () => {
 
 test("The closing angle stays with its instruction when the question mark is absent", () => {
   assert.deepEqual(captures("<?pi><r/>"), [
-    ["punctuation.delimiter", "<?"],
+    ["punctuation.delimiter", "<"],
+    ["punctuation.delimiter", "?"],
     ["keyword", "pi"],
     ["punctuation.delimiter", ">"],
     ["tag.delimiter", "<"],
     ["tag", "r"],
-    ["tag.delimiter", "/>"],
+    ["tag.delimiter", "/"],
+    ["tag.delimiter", ">"],
   ]);
 });

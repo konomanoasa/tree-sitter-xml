@@ -7,13 +7,17 @@ Markup delimiters in an entity value are literal text
 
 0:0  - 0:42   document
 0:0  - 0:32     doctype
-0:0  - 0:9        "<!DOCTYPE"
+0:0  - 0:1        "<"
+0:1  - 0:2        "!"
+0:2  - 0:9        "DOCTYPE"
 0:10 - 0:11       name: tag_name
 0:10 - 0:11         local: local_name `a`
 0:12 - 0:31       internal_subset
 0:12 - 0:13         "["
 0:13 - 0:30         entity_decl
-0:13 - 0:21           "<!ENTITY"
+0:13 - 0:14           "<"
+0:14 - 0:15           "!"
+0:15 - 0:21           "ENTITY"
 0:22 - 0:23           name: entity_name `e`
 0:24 - 0:29           entity_value
 0:24 - 0:25             "\""
@@ -33,7 +37,8 @@ Markup delimiters in an entity value are literal text
 0:36 - 0:37         name: entity_name `e`
 0:37 - 0:38         ";"
 0:38 - 0:42       end_tag: end_tag
-0:38 - 0:40         "</"
+0:38 - 0:39         "<"
+0:39 - 0:40         "/"
 0:40 - 0:41         name: tag_name
 0:40 - 0:41           local: local_name `a`
 0:41 - 0:42         ">"
@@ -51,6 +56,77 @@ External system identifiers require no external input
     (external_id
       (system_literal
         (literal_text))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+A public identifier preserves apostrophes and isolates forbidden markup before a system literal
+:cst
+==================
+<!DOCTYPE r PUBLIC "a'b&<>c" "x&y"><r/>
+---
+
+0:0  - 0:39   document
+0:0  - 0:35     doctype
+0:0  - 0:1        "<"
+0:1  - 0:2        "!"
+0:2  - 0:9        "DOCTYPE"
+0:10 - 0:11       name: tag_name
+0:10 - 0:11         local: local_name `r`
+0:12 - 0:34       external_id
+0:12 - 0:18         "PUBLIC"
+0:19 - 0:28         pubid_literal
+0:19 - 0:20           "\""
+0:20 - 0:23           literal_text `a'b`
+0:23 - 0:26           issue: syntax_issue
+0:23 - 0:26             invalid_syntax
+0:23 - 0:26               invalid_pubid_character `&<>`
+0:26 - 0:27           literal_text `c`
+0:27 - 0:28           "\""
+0:29 - 0:34         system_literal
+0:29 - 0:30           "\""
+0:30 - 0:33           literal_text `x&y`
+0:33 - 0:34           "\""
+0:34 - 0:35       ">"
+0:35 - 0:39     root: element
+0:35 - 0:39       empty_element_tag: empty_element_tag
+0:35 - 0:36         "<"
+0:36 - 0:37         name: tag_name
+0:36 - 0:37           local: local_name `r`
+0:37 - 0:38         "/"
+0:38 - 0:39         ">"
+
+==================
+Entity and notation declarations keep invalid characters inside their public identifiers
+==================
+<!DOCTYPE r [<!ENTITY e PUBLIC 'a"b' 's'><!NOTATION n PUBLIC "x|日">]><r/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (entity_decl
+        (entity_name)
+        (external_id
+          (pubid_literal
+            (literal_text)
+            (syntax_issue
+              (invalid_syntax
+                (invalid_pubid_character)))
+            (literal_text))
+          (system_literal
+            (literal_text))))
+      (notation_decl
+        (notation_name)
+        (pubid_literal
+          (literal_text)
+          (syntax_issue
+            (invalid_syntax
+              (invalid_pubid_character)))))))
   (element
     (empty_element_tag
       (tag_name
@@ -427,7 +503,9 @@ The declaration keyword fragment stays inside the open subset
 
 0:0  - 0:17   document
 0:0  - 0:17     doctype
-0:0  - 0:9        "<!DOCTYPE"
+0:0  - 0:1        "<"
+0:1  - 0:2        "!"
+0:2  - 0:9        "DOCTYPE"
 0:10 - 0:11       name: tag_name
 0:10 - 0:11         local: local_name `r`
 0:12 - 0:17       internal_subset
@@ -435,7 +513,9 @@ The declaration keyword fragment stays inside the open subset
 0:13 - 0:17         issue: syntax_issue
 0:13 - 0:17           incomplete_syntax
 0:13 - 0:17             invalid_dtd_keyword
-0:13 - 0:17               keyword_fragment `<!EN`
+0:13 - 0:14               "<"
+0:14 - 0:15               "!"
+0:15 - 0:17               keyword_fragment `EN`
 0:17 - 0:17         issue: syntax_issue
 0:17 - 0:17           incomplete_syntax
 0:17 - 0:17             missing_subset_close
@@ -455,13 +535,17 @@ An incomplete sequence retains its first particle before the declaration ends
 
 0:0  - 0:53   document
 0:0  - 0:49     doctype
-0:0  - 0:9        "<!DOCTYPE"
+0:0  - 0:1        "<"
+0:1  - 0:2        "!"
+0:2  - 0:9        "DOCTYPE"
 0:10 - 0:11       name: tag_name
 0:10 - 0:11         local: local_name `r`
 0:12 - 0:48       internal_subset
 0:12 - 0:13         "["
 0:13 - 0:29         element_decl
-0:13 - 0:22           "<!ELEMENT"
+0:13 - 0:14           "<"
+0:14 - 0:15           "!"
+0:15 - 0:22           "ELEMENT"
 0:23 - 0:24           name: tag_name
 0:23 - 0:24             local: local_name `r`
 0:25 - 0:28           content: children
@@ -479,7 +563,9 @@ An incomplete sequence retains its first particle before the declaration ends
 0:28 - 0:28                   missing_group_close
 0:28 - 0:29           ">"
 0:29 - 0:47         element_decl
-0:29 - 0:38           "<!ELEMENT"
+0:29 - 0:30           "<"
+0:30 - 0:31           "!"
+0:31 - 0:38           "ELEMENT"
 0:39 - 0:40           name: tag_name
 0:39 - 0:40             local: local_name `a`
 0:41 - 0:46           "EMPTY"
@@ -491,7 +577,8 @@ An incomplete sequence retains its first particle before the declaration ends
 0:49 - 0:50         "<"
 0:50 - 0:51         name: tag_name
 0:50 - 0:51           local: local_name `r`
-0:51 - 0:53         "/>"
+0:51 - 0:52         "/"
+0:52 - 0:53         ">"
 
 ==================
 Unfinished declarations keep independent errors before their closing brackets
@@ -560,3 +647,310 @@ Public notation names can omit the system literal
     (empty_element_tag
       (tag_name
         (local_name)))))
+
+==================
+Missing separators keep declaration names and trailing text stays outside the entity value
+:cst
+==================
+<!DOCTYPEr[<!ELEMENTr EMPTY><!ENTITY e 'a'x>]><r/>
+---
+
+0:0  - 0:50   document
+0:0  - 0:46     doctype
+0:0  - 0:1        "<"
+0:1  - 0:2        "!"
+0:2  - 0:9        "DOCTYPE"
+0:9  - 0:9        issue: syntax_issue
+0:9  - 0:9          invalid_syntax
+0:9  - 0:9            missing_dtd_separator
+0:9  - 0:10       name: tag_name
+0:9  - 0:10         local: local_name `r`
+0:10 - 0:45       internal_subset
+0:10 - 0:11         "["
+0:11 - 0:28         element_decl
+0:11 - 0:12           "<"
+0:12 - 0:13           "!"
+0:13 - 0:20           "ELEMENT"
+0:20 - 0:20           issue: syntax_issue
+0:20 - 0:20             invalid_syntax
+0:20 - 0:20               missing_dtd_separator
+0:20 - 0:21           name: tag_name
+0:20 - 0:21             local: local_name `r`
+0:22 - 0:27           "EMPTY"
+0:27 - 0:28           ">"
+0:28 - 0:44         entity_decl
+0:28 - 0:29           "<"
+0:29 - 0:30           "!"
+0:30 - 0:36           "ENTITY"
+0:37 - 0:38           name: entity_name `e`
+0:39 - 0:42           entity_value
+0:39 - 0:40             "'"
+0:40 - 0:41             literal_text `a`
+0:41 - 0:42             "'"
+0:42 - 0:43           issue: syntax_issue
+0:42 - 0:43             invalid_syntax
+0:42 - 0:43               unexpected_dtd_content `x`
+0:43 - 0:44           ">"
+0:44 - 0:45         "]"
+0:45 - 0:46       ">"
+0:46 - 0:50     root: element
+0:46 - 0:50       empty_element_tag: empty_element_tag
+0:46 - 0:47         "<"
+0:47 - 0:48         name: tag_name
+0:47 - 0:48           local: local_name `r`
+0:48 - 0:49         "/"
+0:49 - 0:50         ">"
+
+==================
+Adjacent attribute definitions keep their separate types and defaults
+==================
+<!DOCTYPE r [<!ATTLIST r x CDATA 'a'y CDATA #IMPLIED>]><r/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (attlist_decl
+        (tag_name
+          (local_name))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type)
+          (default_decl
+            (attribute_value
+              (attribute_text))))
+        (syntax_issue
+          (invalid_syntax
+            (missing_dtd_separator)))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type)
+          (default_decl)))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Names ending with keywords are not split to synthesize a separator
+==================
+<!DOCTYPE r [<!ELEMENT rEMPTY><!ATTLIST r xCDATA #REQUIRED>]><r/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (element_decl
+        (tag_name
+          (local_name))
+        (syntax_issue
+          (invalid_syntax
+            (missing_content_spec))))
+      (attlist_decl
+        (tag_name
+          (local_name))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (syntax_issue
+            (invalid_syntax
+              (missing_attribute_type)))
+          (default_decl)))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Unknown markup and a bare content name leave the next element declaration in the subset
+==================
+<!DOCTYPE r [<!BOGUS r><!ELEMENT r child><!ELEMENT ok EMPTY>]><r/>
+---
+
+(document
+  (doctype
+    name: (tag_name
+      local: (local_name))
+    (internal_subset
+      issue: (syntax_issue
+        (invalid_syntax
+          (invalid_markup)))
+      (element_decl
+        name: (tag_name
+          local: (local_name))
+        issue: (syntax_issue
+          (invalid_syntax
+            (invalid_content_spec
+              (tag_name
+                local: (local_name))))))
+      (element_decl
+        name: (tag_name
+          local: (local_name)))))
+  root: (element
+    empty_element_tag: (empty_element_tag
+      name: (tag_name
+        local: (local_name)))))
+
+==================
+Each nested group keeps its first separator and diagnoses misplaced character data locally
+==================
+<!DOCTYPE r [<!ELEMENT r (a,(b|c,d)|#PCDATA)><!ELEMENT b (#PCDATA,c|#PCDATA)+>]><r/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (element_decl
+        (tag_name
+          (local_name))
+        (children
+          (sequence
+            (particle
+              (tag_name
+                (local_name)))
+            (particle
+              (choice
+                (particle
+                  (tag_name
+                    (local_name)))
+                (particle
+                  (tag_name
+                    (local_name)))
+                (syntax_issue
+                  (invalid_syntax
+                    (inconsistent_group_separator)))
+                (particle
+                  (tag_name
+                    (local_name)))))
+            (syntax_issue
+              (invalid_syntax
+                (inconsistent_group_separator)))
+            (syntax_issue
+              (invalid_syntax
+                (misplaced_pcdata))))))
+      (element_decl
+        (tag_name
+          (local_name))
+        (mixed
+          (syntax_issue
+            (invalid_syntax
+              (invalid_mixed_separator)))
+          (tag_name
+            (local_name))
+          (syntax_issue
+            (invalid_syntax
+              (misplaced_pcdata)))
+          (syntax_issue
+            (invalid_syntax
+              (invalid_mixed_quantifier)))))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+An unknown attribute type keeps its default and forbidden NDATA retains the notation name
+==================
+<!DOCTYPE r [<!ATTLIST r x BAD #IMPLIED><!ENTITY % p SYSTEM "s" NDATA n>]><r/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (attlist_decl
+        (tag_name
+          (local_name))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type
+            (syntax_issue
+              (invalid_syntax
+                (invalid_dtd_keyword
+                  (keyword_fragment)))))
+          (default_decl)))
+      (entity_decl
+        (entity_name)
+        (external_id
+          (system_literal
+            (literal_text)))
+        (syntax_issue
+          (invalid_syntax
+            (ndata_in_parameter_entity
+              (notation_name)))))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Parameter references are allowed between declarations and retained as issues inside them
+==================
+<!DOCTYPE r [%p;<!ELEMENT r (%x;|y)><!ATTLIST r %a; id ID #REQUIRED>]><r/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (parameter_entity_reference
+        (entity_name))
+      (element_decl
+        (tag_name
+          (local_name))
+        (children
+          (choice
+            (syntax_issue
+              (invalid_syntax
+                (parameter_reference_in_declaration
+                  (parameter_entity_reference
+                    (entity_name)))))
+            (particle
+              (tag_name
+                (local_name))))))
+      (attlist_decl
+        (tag_name
+          (local_name))
+        (syntax_issue
+          (invalid_syntax
+            (parameter_reference_in_declaration
+              (parameter_entity_reference
+                (entity_name)))))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type)
+          (default_decl)))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+A doctype prefix still needs a name
+==================
+<!DOCTYPE
+---
+
+(document
+  (doctype
+    (syntax_issue
+      (incomplete_syntax
+        (missing_doctype_name)))
+    (syntax_issue
+      (incomplete_syntax
+        (missing_doctype_close))))
+  (syntax_issue
+    (incomplete_syntax
+      (missing_root_element))))

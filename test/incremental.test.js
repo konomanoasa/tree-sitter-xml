@@ -22,8 +22,8 @@ function snapshot(node) {
   ];
 }
 
-function position(text, index) {
-  const lines = text.slice(0, index).split("\n");
+function point(source, index) {
+  const lines = source.slice(0, index).split("\n");
   return { row: lines.length - 1, column: lines.at(-1).length };
 }
 
@@ -41,9 +41,9 @@ function checkEdits(source, edits) {
       startIndex,
       oldEndIndex,
       newEndIndex,
-      startPosition: position(source, startIndex),
-      oldEndPosition: position(source, oldEndIndex),
-      newEndPosition: position(after, newEndIndex),
+      startPosition: point(source, startIndex),
+      oldEndPosition: point(source, oldEndIndex),
+      newEndPosition: point(after, newEndIndex),
     });
     source = after;
     tree = parser.parse(source, tree);
@@ -71,6 +71,64 @@ function checkEdits(source, edits) {
     );
   }
 }
+
+test("Editing both sides of a slash changes the diagnostic without changing the element stack", () => {
+  checkEdits("<r><a/></r>", [
+    {
+      startIndex: 5,
+      remove: "",
+      insert: "&",
+      issues: [
+        ["empty_element_tag", "invalid_syntax", "unexpected_tag_content", 5, 6],
+      ],
+    },
+    {
+      startIndex: 5,
+      remove: "&/",
+      insert: '/"',
+      issues: [
+        [
+          "empty_element_tag",
+          "invalid_syntax",
+          "unexpected_empty_close_content",
+          6,
+          7,
+        ],
+      ],
+    },
+    { startIndex: 6, remove: '"', insert: "", issues: [] },
+    {
+      startIndex: 10,
+      remove: "",
+      insert: "/",
+      issues: [
+        ["end_tag", "invalid_syntax", "unexpected_end_tag_content", 10, 11],
+      ],
+    },
+    { startIndex: 10, remove: "/", insert: "", issues: [] },
+  ]);
+});
+
+test("Inserting an attribute name after punctuation moves the issue out of the assignment", () => {
+  checkEdits("<a x?='v'/>", [
+    {
+      startIndex: 5,
+      remove: "",
+      insert: "y",
+      issues: [
+        ["attribute", "invalid_syntax", "missing_assignment", 4, 4],
+        ["empty_element_tag", "invalid_syntax", "unexpected_tag_content", 4, 5],
+      ],
+    },
+    {
+      startIndex: 5,
+      remove: "y",
+      insert: "",
+      issues: [["attribute", "invalid_syntax", "unexpected_tag_content", 4, 5]],
+    },
+    { startIndex: 4, remove: "?", insert: "", issues: [] },
+  ]);
+});
 
 test("Splitting and repairing a name invalidates tag matching and duplicate detection", () => {
   checkEdits("<ab><c/></ab>", [
@@ -102,6 +160,286 @@ test("Splitting and repairing a name invalidates tag matching and duplicate dete
       insert: "",
       issues: [["attribute", "invalid_syntax", "duplicate_attribute", 10, 12]],
     },
+  ]);
+});
+
+test("An inserted space breaks a markup opener until its leaves are adjacent again", () => {
+  for (const [source, startIndex, owner, reason, start, end] of [
+    [
+      "<?xml version='1.0'?><r/>",
+      2,
+      "processing_instruction",
+      "missing_pi_target",
+      2,
+      2,
+    ],
+    ["<!DOCTYPE r><r/>", 2, "document", "invalid_markup", 0, 13],
+    [
+      "<!DOCTYPE r [<!ELEMENT r ANY>]><r/>",
+      15,
+      "internal_subset",
+      "invalid_markup",
+      13,
+      30,
+    ],
+    ["<r><![CDATA[x]]></r>", 6, "element", "invalid_markup", 3, 17],
+    ["<r><![CDATA[x]]></r>", 11, "element", "invalid_markup", 3, 17],
+  ]) {
+    checkEdits(source, [
+      {
+        startIndex,
+        remove: "",
+        insert: " ",
+        issues: [[owner, "invalid_syntax", reason, start, end]],
+      },
+      { startIndex, remove: " ", insert: "", issues: [] },
+    ]);
+  }
+});
+
+test("Deleting and restoring mandatory DTD whitespace keeps each following component under its owner", () => {
+  for (const [pattern, owner] of [
+    ["<!DOCTYPE@r><r/>", "doctype"],
+    ["<!DOCTYPE r SYSTEM@'id'><r/>", "external_id"],
+    ["<!DOCTYPE r PUBLIC@'a' 's'><r/>", "external_id"],
+    ["<!DOCTYPE r PUBLIC 'a'@'s'><r/>", "external_id"],
+    ["<!DOCTYPE r [<!ELEMENT@r EMPTY>]><r/>", "element_decl"],
+    ["<!DOCTYPE r [<!ELEMENT r@(a,b)>]><r/>", "element_decl"],
+    ["<!DOCTYPE r [<!ATTLIST@r x ID #REQUIRED>]><r/>", "attlist_decl"],
+    [
+      "<!DOCTYPE r [<!ATTLIST r x CDATA 'a'@y ID #REQUIRED>]><r/>",
+      "attlist_decl",
+    ],
+    [
+      "<!DOCTYPE r [<!ATTLIST r x ID #IMPLIED@y ID #REQUIRED>]><r/>",
+      "attlist_decl",
+    ],
+    ["<!DOCTYPE r [<!ATTLIST r x@(a|b) 'a'>]><r/>", "attribute_definition"],
+    ["<!DOCTYPE r [<!ATTLIST r x ID@#IMPLIED>]><r/>", "attribute_definition"],
+    ["<!DOCTYPE r [<!ATTLIST r x (a|b)@'a'>]><r/>", "attribute_definition"],
+    [
+      "<!DOCTYPE r [<!ATTLIST r x NOTATION@(n|m) #IMPLIED>]><r/>",
+      "attribute_type",
+    ],
+    ["<!DOCTYPE r [<!ATTLIST r x CDATA #FIXED@'a'>]><r/>", "default_decl"],
+    ["<!DOCTYPE r [<!ENTITY@e 'v'>]><r/>", "entity_decl"],
+    ["<!DOCTYPE r [<!ENTITY@% e 'v'>]><r/>", "entity_decl"],
+    ["<!DOCTYPE r [<!ENTITY %@e 'v'>]><r/>", "entity_decl"],
+    ["<!DOCTYPE r [<!ENTITY e@'v'>]><r/>", "entity_decl"],
+    ["<!DOCTYPE r [<!ENTITY e SYSTEM 'id'@NDATA n>]><r/>", "entity_decl"],
+    ["<!DOCTYPE r [<!ENTITY e SYSTEM 'id' NDATA@n>]><r/>", "entity_decl"],
+    ["<!DOCTYPE r [<!NOTATION@n PUBLIC 'p'>]><r/>", "notation_decl"],
+    ["<!DOCTYPE r [<!NOTATION n PUBLIC@'p'>]><r/>", "notation_decl"],
+    ["<!DOCTYPE r [<!NOTATION n PUBLIC 'p'@'s'>]><r/>", "external_id"],
+    ["<!DOCTYPE r [<!NOTATION n SYSTEM@'s'>]><r/>", "external_id"],
+  ]) {
+    const startIndex = pattern.indexOf("@");
+    checkEdits(pattern.replace("@", " "), [
+      {
+        startIndex,
+        remove: " ",
+        insert: "",
+        issues: [
+          [
+            owner,
+            "invalid_syntax",
+            "missing_dtd_separator",
+            startIndex,
+            startIndex,
+          ],
+        ],
+      },
+      { startIndex, remove: "", insert: "\t", issues: [] },
+    ]);
+  }
+});
+
+test("Editing a public identifier splits and joins issues independently of a missing quote", () => {
+  checkEdits('<!DOCTYPE r PUBLIC "ab" "s"><r/>', [
+    {
+      startIndex: 21,
+      remove: "",
+      insert: "&z日",
+      issues: [
+        ["pubid_literal", "invalid_syntax", "invalid_pubid_character", 21, 22],
+        ["pubid_literal", "invalid_syntax", "invalid_pubid_character", 23, 24],
+      ],
+    },
+    {
+      startIndex: 22,
+      remove: "z",
+      insert: "",
+      issues: [
+        ["pubid_literal", "invalid_syntax", "invalid_pubid_character", 21, 23],
+      ],
+    },
+    {
+      startIndex: 23,
+      remove: 'b" "s"><r/>',
+      insert: "",
+      issues: [
+        ["pubid_literal", "invalid_syntax", "invalid_pubid_character", 21, 23],
+        ["pubid_literal", "incomplete_syntax", "missing_literal_quote", 23, 23],
+        ["external_id", "incomplete_syntax", "missing_system_literal", 23, 23],
+        ["doctype", "incomplete_syntax", "missing_doctype_close", 23, 23],
+        ["document", "incomplete_syntax", "missing_root_element", 23, 23],
+      ],
+    },
+    { startIndex: 21, remove: "&日", insert: 'b" "s"><r/>', issues: [] },
+  ]);
+});
+
+test("Completing a DTD keyword at EOF or before a delimiter changes only the relevant issues", () => {
+  checkEdits("<!DOCTYPE r [<!ELEMENT r EMPTY>]><r/>", [
+    {
+      startIndex: 28,
+      remove: "TY>]><r/>",
+      insert: "",
+      issues: [
+        ["element_decl", "incomplete_syntax", "invalid_dtd_keyword", 25, 28],
+        ["element_decl", "incomplete_syntax", "missing_markup_close", 28, 28],
+        [
+          "internal_subset",
+          "incomplete_syntax",
+          "missing_subset_close",
+          28,
+          28,
+        ],
+        ["doctype", "incomplete_syntax", "missing_doctype_close", 28, 28],
+        ["document", "incomplete_syntax", "missing_root_element", 28, 28],
+      ],
+    },
+    {
+      startIndex: 28,
+      remove: "",
+      insert: ">]><r/>",
+      issues: [
+        ["element_decl", "invalid_syntax", "invalid_dtd_keyword", 25, 28],
+      ],
+    },
+    {
+      startIndex: 28,
+      remove: "",
+      insert: "ire",
+      issues: [
+        ["element_decl", "invalid_syntax", "invalid_content_spec", 25, 31],
+      ],
+    },
+    { startIndex: 28, remove: "ire", insert: "TY", issues: [] },
+  ]);
+});
+
+test("Repairing a DTD keyword keeps its following literals and names intact", () => {
+  for (const [pattern, word, owner] of [
+    ["<!DOCTYPE r @ 'p' 's'><r/>", "PUBLIC", "external_id"],
+    ["<!DOCTYPE r [<!ENTITY e @ 's' NDATA n>]><r/>", "SYSTEM", "external_id"],
+    ["<!DOCTYPE r [<!ENTITY e SYSTEM 's' @ n>]><r/>", "NDATA", "entity_decl"],
+    ["<!DOCTYPE r [<!ELEMENT r (@|a)*>]><r/>", "#PCDATA", "mixed"],
+    [
+      "<!DOCTYPE r [<!ATTLIST r id @ #IMPLIED>]><r/>",
+      "IDREF",
+      "attribute_type",
+    ],
+    [
+      "<!DOCTYPE r [<!ATTLIST r x @ (n|m) #REQUIRED>]><r/>",
+      "NOTATION",
+      "attribute_type",
+    ],
+    ["<!DOCTYPE r [<!ATTLIST r x CDATA @ 'v'>]><r/>", "#FIXED", "default_decl"],
+  ]) {
+    const start = pattern.indexOf("@");
+    const startIndex = start + word.length - 1;
+    const last = word.slice(-1);
+    checkEdits(pattern.replace("@", word), [
+      {
+        startIndex,
+        remove: last,
+        insert: "",
+        issues: [
+          [owner, "invalid_syntax", "invalid_dtd_keyword", start, startIndex],
+        ],
+      },
+      { startIndex, remove: "", insert: last, issues: [] },
+    ]);
+  }
+});
+
+test("Changing the first separator reclassifies the group without moving its particles", () => {
+  checkEdits("<!DOCTYPE r [<!ELEMENT r (a|b|c)>]><r/>", [
+    {
+      startIndex: 27,
+      remove: "|",
+      insert: ",",
+      issues: [
+        ["sequence", "invalid_syntax", "inconsistent_group_separator", 29, 30],
+      ],
+    },
+    { startIndex: 29, remove: "|", insert: ",", issues: [] },
+    {
+      startIndex: 26,
+      remove: "a,b,c",
+      insert: "#PCDATA,c",
+      issues: [
+        ["mixed", "invalid_syntax", "invalid_mixed_separator", 33, 34],
+        ["mixed", "invalid_syntax", "missing_mixed_star", 36, 36],
+      ],
+    },
+    {
+      startIndex: 36,
+      remove: "",
+      insert: "+",
+      issues: [
+        ["mixed", "invalid_syntax", "invalid_mixed_separator", 33, 34],
+        ["mixed", "invalid_syntax", "invalid_mixed_quantifier", 36, 37],
+      ],
+    },
+    { startIndex: 33, remove: ",c)+", insert: "|c)*", issues: [] },
+  ]);
+});
+
+test("Changing a general entity into a parameter entity diagnoses the entire NDATA clause", () => {
+  checkEdits("<!DOCTYPE r [<!ENTITY p SYSTEM 's' NDATA n>]><r/>", [
+    {
+      startIndex: 22,
+      remove: "",
+      insert: "% ",
+      issues: [
+        ["entity_decl", "invalid_syntax", "ndata_in_parameter_entity", 37, 44],
+      ],
+    },
+    {
+      startIndex: 26,
+      remove: "SYSTEM ",
+      insert: "",
+      issues: [
+        ["entity_decl", "invalid_syntax", "ndata_in_parameter_entity", 30, 37],
+      ],
+    },
+    { startIndex: 29, remove: " NDATA n", insert: "", issues: [] },
+    { startIndex: 22, remove: "% ", insert: "", issues: [] },
+  ]);
+});
+
+test("Editing trailing entity text into an NDATA clause changes its diagnostics", () => {
+  checkEdits("<!DOCTYPE r [<!ENTITY e SYSTEM 'id' NDATA n>]><r/>", [
+    {
+      startIndex: 35,
+      remove: " NDATA n",
+      insert: "Name",
+      issues: [
+        ["entity_decl", "invalid_syntax", "unexpected_dtd_content", 35, 39],
+      ],
+    },
+    {
+      startIndex: 35,
+      remove: "Name",
+      insert: "NDATAn",
+      issues: [
+        ["entity_decl", "invalid_syntax", "missing_dtd_separator", 35, 35],
+        ["entity_decl", "invalid_syntax", "missing_dtd_separator", 40, 40],
+      ],
+    },
+    { startIndex: 35, remove: "NDATAn", insert: " NDATA n", issues: [] },
   ]);
 });
 
@@ -379,6 +717,25 @@ test("Editing a processing target reclassifies its prefix without losing the dat
   ]);
 });
 
+test("PI edits distinguish a missing separator from an unfinished closing delimiter", () => {
+  const close = (at) => [
+    ["processing_instruction", "invalid_syntax", "missing_pi_close", at, at],
+  ];
+  const separator = [
+    ["processing_instruction", "invalid_syntax", "missing_pi_separator", 3, 3],
+  ];
+  checkEdits("<?p?><r/>", [
+    { startIndex: 3, remove: "?", insert: "", issues: close(3) },
+    { startIndex: 3, remove: ">", insert: "", issues: close(3) },
+    { startIndex: 3, remove: "", insert: "?", issues: close(4) },
+    { startIndex: 4, remove: "", insert: "x?>", issues: separator },
+    { startIndex: 3, remove: "", insert: " ", issues: [] },
+    { startIndex: 3, remove: " ?x", insert: "=1", issues: separator },
+    { startIndex: 3, remove: "", insert: "\t", issues: [] },
+    { startIndex: 3, remove: "\t=1", insert: "", issues: [] },
+  ]);
+});
+
 test("A missing final angle bracket leaves the written delimiter available for repair", () => {
   for (const [prefix, owner, reason] of [
     ["<r/><!--x--", "comment", "missing_comment_close"],
@@ -449,6 +806,87 @@ test("Whitespace after an attribute name still allows assignment at EOF", () => 
   ]);
 });
 
+test("Extending or misspelling version preserves one unknown item until repaired", () => {
+  checkEdits("<?xml version='1.0'?><r/>", [
+    {
+      startIndex: 13,
+      remove: "",
+      insert: "x",
+      issues: [
+        [
+          "xml_declaration",
+          "invalid_syntax",
+          "unknown_declaration_item",
+          6,
+          20,
+        ],
+        ["xml_declaration", "invalid_syntax", "missing_version", 20, 20],
+      ],
+    },
+    {
+      startIndex: 7,
+      remove: "ersion",
+      insert: "",
+      issues: [
+        [
+          "xml_declaration",
+          "invalid_syntax",
+          "unknown_declaration_item",
+          6,
+          14,
+        ],
+        ["xml_declaration", "invalid_syntax", "missing_version", 14, 14],
+      ],
+    },
+    { startIndex: 7, remove: "x", insert: "ersion", issues: [] },
+  ]);
+});
+
+test("A stray quote after xml opens a declaration while a longer target keeps a PI", () => {
+  checkEdits("<?xmlx?><r/>", [
+    {
+      startIndex: 5,
+      remove: "x?><r/>",
+      insert: '"',
+      issues: [
+        [
+          "xml_declaration",
+          "invalid_syntax",
+          "unexpected_declaration_content",
+          5,
+          6,
+        ],
+        ["xml_declaration", "incomplete_syntax", "missing_version", 6, 6],
+        [
+          "xml_declaration",
+          "incomplete_syntax",
+          "missing_declaration_close",
+          6,
+          6,
+        ],
+        ["document", "incomplete_syntax", "missing_root_element", 6, 6],
+      ],
+    },
+    { startIndex: 5, remove: '"', insert: " version='1.0'?><r/>", issues: [] },
+    {
+      startIndex: 19,
+      remove: "",
+      insert: "?x",
+      issues: [
+        [
+          "xml_declaration",
+          "invalid_syntax",
+          "unexpected_declaration_content",
+          19,
+          21,
+        ],
+      ],
+    },
+    { startIndex: 19, remove: "?x", insert: "", issues: [] },
+    { startIndex: 5, remove: "", insert: "-stylesheet", issues: [] },
+  ]);
+});
+
 test("An unfinished XML declaration keyword becomes invalid only at a boundary", () => {
   checkEdits("<?xml version='1.0'?><r/>", [
     {
@@ -500,7 +938,7 @@ test("An unfinished XML declaration keyword becomes invalid only at a boundary",
   ]);
 });
 
-test("Closing and repairing a partial DTD sequence changes missing items at the same position", () => {
+test("Closing and repairing a partial DTD group changes missing items at the same position", () => {
   const prefix = "<!DOCTYPE r [<!ELEMENT r (a,";
   checkEdits(`${prefix}b)>]><r/>`, [
     {
@@ -529,5 +967,46 @@ test("Closing and repairing a partial DTD sequence changes missing items at the 
       issues: [["sequence", "invalid_syntax", "missing_group_item", 28, 28]],
     },
     { startIndex: 28, remove: "", insert: "b", issues: [] },
+  ]);
+  checkEdits("<!DOCTYPE r [<!ELEMENT r (#PCDATA|b)*>]><r/>", [
+    {
+      startIndex: 34,
+      remove: "b)*>]><r/>",
+      insert: "",
+      issues: [
+        ["mixed", "incomplete_syntax", "missing_group_item", 34, 34],
+        ["mixed", "incomplete_syntax", "missing_group_close", 34, 34],
+        ["mixed", "incomplete_syntax", "missing_mixed_star", 34, 34],
+        ["element_decl", "incomplete_syntax", "missing_markup_close", 34, 34],
+        [
+          "internal_subset",
+          "incomplete_syntax",
+          "missing_subset_close",
+          34,
+          34,
+        ],
+        ["doctype", "incomplete_syntax", "missing_doctype_close", 34, 34],
+        ["document", "incomplete_syntax", "missing_root_element", 34, 34],
+      ],
+    },
+    {
+      startIndex: 34,
+      remove: "",
+      insert: "b)",
+      issues: [
+        ["mixed", "incomplete_syntax", "missing_mixed_star", 36, 36],
+        ["element_decl", "incomplete_syntax", "missing_markup_close", 36, 36],
+        [
+          "internal_subset",
+          "incomplete_syntax",
+          "missing_subset_close",
+          36,
+          36,
+        ],
+        ["doctype", "incomplete_syntax", "missing_doctype_close", 36, 36],
+        ["document", "incomplete_syntax", "missing_root_element", 36, 36],
+      ],
+    },
+    { startIndex: 36, remove: "", insert: "*>]><r/>", issues: [] },
   ]);
 });
