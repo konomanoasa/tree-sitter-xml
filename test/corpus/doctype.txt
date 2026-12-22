@@ -1028,6 +1028,191 @@ Punctuation and quoted text after parameter references leave element names and t
         local: (local_name)))))
 
 ==================
+Symbols that cannot start a content model or a group item leave both intact
+==================
+<!DOCTYPE r [<!ELEMENT r #(a @ b)><!ELEMENT s [ ANY>]><r/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (element_decl
+        (tag_name
+          (local_name))
+        (syntax_issue
+          (invalid_syntax
+            (unexpected_dtd_content)))
+        (children
+          (sequence
+            (particle
+              (tag_name
+                (local_name)))
+            (syntax_issue
+              (invalid_syntax
+                (unexpected_dtd_content)))
+            (syntax_issue
+              (invalid_syntax
+                (missing_group_separator)))
+            (particle
+              (tag_name
+                (local_name))))))
+      (element_decl
+        (tag_name
+          (local_name))
+        (syntax_issue
+          (invalid_syntax
+            (unexpected_dtd_content))))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+Quoted text before a notation identifier and a keyword after a default leave the following items intact
+==================
+<!DOCTYPE r [<!NOTATION n 'x y' SYSTEM 's'><!ATTLIST r a CDATA 'v' #FIXED b ID #IMPLIED>]><r/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (notation_decl
+        (notation_name)
+        (syntax_issue
+          (invalid_syntax
+            (unexpected_dtd_content
+              (literal_text))))
+        (external_id
+          (system_literal
+            (literal_text))))
+      (attlist_decl
+        (tag_name
+          (local_name))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type)
+          (default_decl
+            (attribute_value
+              (attribute_text))))
+        (syntax_issue
+          (invalid_syntax
+            (unexpected_dtd_content)))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type)
+          (default_decl)))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+A stray symbol before an attribute definition leaves its type and unquoted default in place
+==================
+<!DOCTYPE r [<!ATTLIST r a ID #IMPLIED @b CDATA x c ID #IMPLIED>]><r/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (attlist_decl
+        (tag_name
+          (local_name))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type)
+          (default_decl))
+        (syntax_issue
+          (invalid_syntax
+            (unexpected_dtd_content)))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type)
+          (default_decl
+            (syntax_issue
+              (invalid_syntax
+                (invalid_dtd_keyword
+                  (keyword_fragment))))))
+        (attribute_definition
+          (attribute_name
+            (local_name))
+          (attribute_type)
+          (default_decl)))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+A literal after a misspelled keyword belongs to the external identifier before trailing text
+==================
+<!DOCTYPE r [<!ENTITY e SYSTM 's'1>]><r/>
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (entity_decl
+        (entity_name)
+        (external_id
+          (syntax_issue
+            (invalid_syntax
+              (invalid_dtd_keyword
+                (keyword_fragment))))
+          (system_literal
+            (literal_text)))
+        (syntax_issue
+          (invalid_syntax
+            (unexpected_dtd_content))))))
+  (element
+    (empty_element_tag
+      (tag_name
+        (local_name)))))
+
+==================
+A misplaced #PCDATA prefix cannot be completed at EOF
+==================
+<!DOCTYPE r [<!ELEMENT r #PC
+---
+
+(document
+  (doctype
+    (tag_name
+      (local_name))
+    (internal_subset
+      (element_decl
+        (tag_name
+          (local_name))
+        (syntax_issue
+          (invalid_syntax
+            (invalid_dtd_keyword
+              (keyword_fragment))))
+        (syntax_issue
+          (incomplete_syntax
+            (missing_markup_close))))
+      (syntax_issue
+        (incomplete_syntax
+          (missing_subset_close))))
+    (syntax_issue
+      (incomplete_syntax
+        (missing_doctype_close))))
+  (syntax_issue
+    (incomplete_syntax
+      (missing_root_element))))
+
+==================
 Each nested group keeps its first separator and diagnoses misplaced character data locally
 ==================
 <!DOCTYPE r [<!ELEMENT r (a,(b|c,d)|#PCDATA)><!ELEMENT b (#PCDATA,c|#PCDATA)+>]><r/>

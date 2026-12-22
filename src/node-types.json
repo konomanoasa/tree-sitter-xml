@@ -1236,6 +1236,32 @@
     }
   },
   {
+    "type": "invalid_declaration_keyword",
+    "named": true,
+    "fields": {
+      "issue": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "syntax_issue",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "keyword_fragment",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "invalid_dtd_keyword",
     "named": true,
     "fields": {
@@ -1746,12 +1772,57 @@
     }
   },
   {
+    "type": "missing_assignment",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_attribute_quote",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "missing_attribute_type",
     "named": true,
     "fields": {}
   },
   {
+    "type": "missing_attribute_value",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_cdata_close",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_comment_close",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "missing_content_spec",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_declaration_close",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_declaration_equals",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_declaration_quote",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_declaration_value",
     "named": true,
     "fields": {}
   },
@@ -1766,12 +1837,27 @@
     "fields": {}
   },
   {
+    "type": "missing_doctype_close",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_doctype_name",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "missing_dtd_name",
     "named": true,
     "fields": {}
   },
   {
     "type": "missing_entity_definition",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_entity_name",
     "named": true,
     "fields": {}
   },
@@ -1786,7 +1872,42 @@
     "fields": {}
   },
   {
+    "type": "missing_group_item",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_literal_quote",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_local_name",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_markup_close",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_mixed_star",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "missing_notation_list",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_pi_close",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_pi_target",
     "named": true,
     "fields": {}
   },
@@ -1796,7 +1917,37 @@
     "fields": {}
   },
   {
+    "type": "missing_reference_digits",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_semicolon",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_subset_close",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "missing_system_literal",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_tag_close",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_tag_name",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "missing_version",
     "named": true,
     "fields": {}
   },
@@ -2407,6 +2558,11 @@
     }
   },
   {
+    "type": "unexpected_declaration_content",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "unexpected_declaration_item",
     "named": true,
     "fields": {},
@@ -2527,7 +2683,7 @@
     },
     "children": {
       "multiple": true,
-      "required": false,
+      "required": true,
       "types": [
         {
           "type": "attribute_text",
@@ -2918,10 +3074,6 @@
     "named": true
   },
   {
-    "type": "invalid_declaration_keyword",
-    "named": true
-  },
-  {
     "type": "invalid_encoding",
     "named": true
   },
@@ -2954,15 +3106,7 @@
     "named": true
   },
   {
-    "type": "missing_assignment",
-    "named": true
-  },
-  {
     "type": "missing_attribute_name",
-    "named": true
-  },
-  {
-    "type": "missing_attribute_quote",
     "named": true
   },
   {
@@ -2970,43 +3114,7 @@
     "named": true
   },
   {
-    "type": "missing_attribute_value",
-    "named": true
-  },
-  {
-    "type": "missing_cdata_close",
-    "named": true
-  },
-  {
-    "type": "missing_comment_close",
-    "named": true
-  },
-  {
-    "type": "missing_declaration_close",
-    "named": true
-  },
-  {
-    "type": "missing_declaration_equals",
-    "named": true
-  },
-  {
-    "type": "missing_declaration_quote",
-    "named": true
-  },
-  {
     "type": "missing_declaration_separator",
-    "named": true
-  },
-  {
-    "type": "missing_declaration_value",
-    "named": true
-  },
-  {
-    "type": "missing_doctype_close",
-    "named": true
-  },
-  {
-    "type": "missing_doctype_name",
     "named": true
   },
   {
@@ -3018,15 +3126,7 @@
     "named": true
   },
   {
-    "type": "missing_entity_name",
-    "named": true
-  },
-  {
     "type": "missing_equals",
-    "named": true
-  },
-  {
-    "type": "missing_group_item",
     "named": true
   },
   {
@@ -3034,59 +3134,11 @@
     "named": true
   },
   {
-    "type": "missing_literal_quote",
-    "named": true
-  },
-  {
-    "type": "missing_local_name",
-    "named": true
-  },
-  {
-    "type": "missing_markup_close",
-    "named": true
-  },
-  {
-    "type": "missing_mixed_star",
-    "named": true
-  },
-  {
-    "type": "missing_pi_close",
-    "named": true
-  },
-  {
     "type": "missing_pi_separator",
     "named": true
   },
   {
-    "type": "missing_pi_target",
-    "named": true
-  },
-  {
-    "type": "missing_reference_digits",
-    "named": true
-  },
-  {
     "type": "missing_root_element",
-    "named": true
-  },
-  {
-    "type": "missing_semicolon",
-    "named": true
-  },
-  {
-    "type": "missing_subset_close",
-    "named": true
-  },
-  {
-    "type": "missing_tag_close",
-    "named": true
-  },
-  {
-    "type": "missing_tag_name",
-    "named": true
-  },
-  {
-    "type": "missing_version",
     "named": true
   },
   {
@@ -3127,10 +3179,6 @@
   },
   {
     "type": "text",
-    "named": true
-  },
-  {
-    "type": "unexpected_declaration_content",
     "named": true
   },
   {

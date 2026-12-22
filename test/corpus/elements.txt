@@ -151,9 +151,9 @@ A partial end name matches the open prefix at EOF
           (missing_tag_close))))))
 
 ==================
-A partial end name at EOF can still close the innermost element before its exact ancestor
+A partial end name at EOF can still close the inner elements before its exact ancestor
 ==================
-<a><ab></a
+<a><b><ab></a
 ---
 
 (document
@@ -165,6 +165,13 @@ A partial end name at EOF can still close the innermost element before its exact
       (start_tag
         (tag_name
           (local_name)))
+      (element
+        (start_tag
+          (tag_name
+            (local_name)))
+        (syntax_issue
+          (incomplete_syntax
+            (missing_end_tag))))
       (syntax_issue
         (incomplete_syntax
           (missing_end_tag))))

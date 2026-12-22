@@ -103,9 +103,9 @@ An unfinished repeated attribute can become a different name
           (missing_tag_close))))))
 
 ==================
-A literal less-than sign in a quoted value is invalid
+Adjacent less-than signs in a quoted value form one issue
 ==================
-<a x="<"/>
+<a x="<<"/>
 ---
 
 (document
