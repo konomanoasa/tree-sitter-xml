@@ -31,6 +31,14 @@ const dtdParts = [
   "pubid_literal",
   "group_close",
 ];
+const dtdItemKinds = {
+  doctype_name: "doctype",
+  content_spec: "content",
+  dtd_name: "name",
+  pubid_literal: "value",
+  default_value: "value",
+  notation_list: "value",
+};
 const attributeTypes = [
   "CDATA",
   "ID",
@@ -51,82 +59,64 @@ const dtdKeywords = {
   type: [...attributeTypes, "NOTATION"],
   default: ["#REQUIRED", "#IMPLIED", "#FIXED"],
 };
-
-const dtdSuffixes = new Set(
-  [...dtdMarkup, ...Object.values(dtdKeywords).flat()].flatMap((word) => [
-    word,
-    ...suffixes(word),
-  ]),
-);
+const followedByName = new Set(["NDATA", "#REQUIRED", "#IMPLIED"]);
 
 const dtdWord =
   /[a-zA-Z0-9_.:\u0080-\ud7ff\uf900-\ufffd\u{10000}-\u{effff}-]+/u;
-
-const keywords = [
-  ...new Set([
-    "xml",
-    "version",
-    "encoding",
-    "standalone",
-    "DOCTYPE",
-    ...dtdMarkup,
-    ...Object.values(dtdKeywords).flat(),
-  ]),
-];
-
-function suffixes(word) {
-  return Array.from({ length: word.length - 1 }, (_, i) => word.slice(i + 1));
-}
-
-function splitKeyword($, word) {
-  const damage = dtdSuffixes.has(word)
-    ? seq(optional($._dtd_keyword_damage), $._damage)
-    : $._damage;
-  return suffixes(word).map((tail) =>
-    seq(
-      alias(word.slice(0, -tail.length), $.keyword_fragment),
-      damage,
-      $[`_suffix_${tail}`],
-    ),
-  );
-}
 
 function keyword($, word) {
   return $[`_word_${word}`];
 }
 
-function keywordRules() {
-  const tails = new Set(keywords.flatMap(suffixes));
-  return Object.fromEntries([
-    ...keywords
-      .filter((word) => !dtdKeywords.content.includes(word))
-      .map((word) => [
-        `_word_${word}`,
-        ($) =>
-          choice(
-            word === "#IMPLIED" || word === "#REQUIRED"
-              ? alias(token(prec(1, word)), word)
-              : word,
-            ...splitKeyword($, word),
-          ),
-      ]),
-    ...Array.from(tails, (tail) => [
-      `_suffix_${tail}`,
-      ($) => choice(alias(tail, $.keyword_fragment), ...splitKeyword($, tail)),
-    ]),
-  ]);
+function boundedKeyword($, word) {
+  return seq($[`_bounded_${word}`], $._dtd_keyword_end);
 }
 
-function attributeTypeConflicts($) {
-  return attributeTypes.flatMap((word) => {
-    const matches = attributeTypes.filter((other) => other.startsWith(word));
-    if (matches.length < 2) return [];
-    return Array.from(word, (_, i) =>
-      matches.map((type) =>
-        i === 0 ? keyword($, type) : $[`_suffix_${type.slice(i)}`],
+function keywordSpelling($, word, whole, beforeName = false) {
+  const forms = [whole];
+  for (let i = 1; i < word.length; i++) {
+    const rest = word.slice(i);
+    forms.push(
+      seq(
+        $[`_prefix_${word.slice(0, i)}`],
+        optional($._dtd_keyword_damage),
+        $._damage,
+        alias(beforeName ? token(prec(1, rest)) : rest, $.keyword_fragment),
       ),
     );
-  });
+  }
+  return choice(...forms);
+}
+
+function keywordRules() {
+  const beforeName = ["DOCTYPE", ...dtdMarkup, ...followedByName];
+  const keywords = ["xml", "version", "encoding", "standalone", ...beforeName];
+  const bounded = Object.values(dtdKeywords)
+    .flat()
+    .filter((word) => !followedByName.has(word));
+  const prefixes = new Set([
+    ...keywordPrefixes([...keywords, ...bounded]),
+    ...bounded,
+  ]);
+  return Object.fromEntries([
+    ...keywords.map((word) => [
+      `_word_${word}`,
+      ($) => keywordSpelling($, word, word, beforeName.includes(word)),
+    ]),
+    ...bounded.map((word) => [
+      `_bounded_${word}`,
+      ($) =>
+        keywordSpelling(
+          $,
+          word,
+          dtdKeywords.content.includes(word) ? field("content", word) : word,
+        ),
+    ]),
+    ...Array.from(prefixes, (word) => [
+      `_prefix_${word}`,
+      ($) => keywordSpelling($, word, alias(word, $.keyword_fragment)),
+    ]),
+  ]);
 }
 
 function keywordPrefixes(words) {
@@ -145,7 +135,7 @@ function unfinishedKeyword($, words) {
     choice(
       ...keywordPrefixes(words).map((part) => alias(part, $.keyword_fragment)),
     ),
-    $._dtd_eof,
+    $._at_eof,
   );
 }
 
@@ -156,37 +146,17 @@ function badWord($) {
   );
 }
 
+function partialKeyword($, words) {
+  return choice(...keywordPrefixes(words).map((word) => $[`_prefix_${word}`]));
+}
+
 function invalidKeyword($, words) {
-  const markup = words === dtdMarkup;
-  const fragment = (part) => (markup ? part : alias(part, $.keyword_fragment));
-  const other = markup
-    ? choice(token(prec(-1, /[^<>\]]/)), $._supplementary_char)
-    : seq(badWord($), $._bad_word_rest);
-  const rest = (...tails) =>
-    choice(
-      $._dtd_keyword_end,
-      seq($._dtd_keyword_damage, $._damage, choice(...tails, other)),
-    );
-  const prefixes = keywordPrefixes(words);
+  const bounded = words.filter((word) => !followedByName.has(word));
   return choice(
-    ...prefixes.map((first) =>
-      prec(
-        -1,
-        seq(
-          fragment(first),
-          rest(
-            ...prefixes
-              .filter((s) => s !== first && s.startsWith(first))
-              .map((s) =>
-                seq(
-                  fragment(s.slice(first.length)),
-                  optional(markup ? rest() : $._bad_word_rest),
-                ),
-              ),
-          ),
-        ),
-      ),
+    ...bounded.map((word) =>
+      prec.dynamic(-1, seq($[`_prefix_${word}`], $._extra_keyword_text)),
     ),
+    prec(-1, seq(partialKeyword($, words), $._bad_word_rest)),
   );
 }
 
@@ -210,7 +180,7 @@ const problems = {
         [
           "incomplete_syntax",
           `missing_${part}`,
-          ($) => prec.dynamic(-1, $._dtd_eof),
+          ($) => prec.dynamic(-1, $._at_eof),
         ],
       ],
     ]),
@@ -222,7 +192,7 @@ const problems = {
         [
           "incomplete_syntax",
           "invalid_dtd_keyword",
-          ($) => unfinishedKeyword($, words),
+          ($) => seq(partialKeyword($, words), $._at_eof),
         ],
       ],
       [
@@ -262,26 +232,28 @@ const problems = {
     "invalid_dtd_keyword",
     ($) =>
       choice(
-        seq(choice("<", seq($._dtd_open, optional("-"))), $._dtd_eof),
-        seq($._dtd_open, unfinishedKeyword($, dtdMarkup)),
+        seq(
+          choice(
+            seq("<", optional($._damage)),
+            seq($._markup_open, optional("-")),
+          ),
+          $._at_eof,
+        ),
+        seq($._markup_open, unfinishedKeyword($, dtdMarkup)),
       ),
   ],
   unknown_dtd_markup: [
     "invalid_syntax",
     "invalid_markup",
     ($) =>
-      prec.right(
-        seq(
-          $._unknown_dtd_open,
-          repeat(
-            choice(
-              $._dtd_markup_rest,
-              $._dtd_markup_literal,
-              ...inputProblems($),
-            ),
-          ),
-          optional($._markup_close),
+      unknownMarkup(
+        $,
+        choice(
+          seq($._markup_open, choice("-", $._unknown_dtd_markup)),
+          seq("<", optional($._damage), $._bad_dtd_open),
         ),
+        $._dtd_markup_rest,
+        $._dtd_markup_literal,
       ),
   ],
   sequence_bar: ["invalid_syntax", "inconsistent_group_separator", () => "|"],
@@ -289,7 +261,7 @@ const problems = {
   misplaced_pcdata: [
     "invalid_syntax",
     "misplaced_pcdata",
-    ($) => prec(-1, keyword($, "#PCDATA")),
+    ($) => prec(-1, boundedKeyword($, "#PCDATA")),
   ],
   mixed_comma: ["invalid_syntax", "invalid_mixed_separator", () => ","],
   mixed_quantifier: [
@@ -297,23 +269,40 @@ const problems = {
     "invalid_mixed_quantifier",
     () => choice("+", "?"),
   ],
+  no_list_before_default: ["invalid_syntax", "missing_notation_list"],
   no_type_before_default: ["invalid_syntax", "missing_attribute_type"],
   dtd_gap: ["invalid_syntax", "missing_dtd_separator"],
   attdef_gap: ["invalid_syntax", "missing_dtd_separator"],
   ndata_gap: ["invalid_syntax", "missing_dtd_separator"],
   system_gap: ["invalid_syntax", "missing_dtd_separator"],
-  dtd_content: [
+  group_gap: ["invalid_syntax", "missing_group_separator"],
+  no_name_before_value: ["invalid_syntax", "missing_dtd_name"],
+  bare_system: [
+    "invalid_syntax",
+    "unquoted_system_literal",
+    ($) => {
+      const text = alias($._system_bare, $.literal_text);
+      return prec.right(seq(text, repeat(choice(text, ...inputProblems($)))));
+    },
+  ],
+  subset_content: ["invalid_syntax", "unexpected_dtd_content"],
+  after_pe_punctuation: ["invalid_syntax", "unexpected_dtd_content"],
+  before_value_text: ["invalid_syntax", "unexpected_dtd_content"],
+  content_punctuation: ["invalid_syntax", "unexpected_dtd_content"],
+  doctype_punctuation: ["invalid_syntax", "unexpected_dtd_content"],
+  dtd_quote: [
     "invalid_syntax",
     "unexpected_dtd_content",
     ($) =>
-      prec.dynamic(
-        -1,
-        seq(
-          choice(token(prec(-1, /[^ \t\r\n<>\]]/)), $._supplementary_char),
-          optional($._dtd_rest),
-        ),
+      choice(
+        $._stray_dtd_quote,
+        literal($, $._system_double, $._system_single),
       ),
   ],
+  dtd_punctuation: ["invalid_syntax", "unexpected_dtd_content"],
+  dtd_name_suffix: ["invalid_syntax", "unexpected_dtd_content"],
+  doctype_content: dtdContent(/[^ \t\r\n<>]/, "_doctype_rest"),
+  dtd_content: dtdContent(/[^ \t\r\n<>\]]/, "_dtd_rest"),
   decl_no_assignment: ["invalid_syntax", "missing_declaration_equals"],
   decl_no_equals: ["invalid_syntax", "missing_declaration_equals"],
   decl_no_value: ["invalid_syntax", "missing_declaration_value"],
@@ -382,27 +371,27 @@ const problems = {
     "invalid_syntax",
     "invalid_markup",
     ($) =>
-      prec.right(
-        seq(
-          $._unknown_markup,
-          repeat(choice($._markup_rest, ...inputProblems($))),
-          optional($._markup_close),
-        ),
+      unknownMarkup(
+        $,
+        seq($._unknown_markup, "<", optional($._damage), "!"),
+        $._markup_rest,
       ),
   ],
-  markup_prefix: ["incomplete_syntax", "invalid_markup"],
-  doctype_prefix: ["incomplete_syntax", "invalid_markup"],
-  bad_doctype_prefix: [
-    "invalid_syntax",
+  markup_prefix: [
+    "incomplete_syntax",
     "invalid_markup",
-    ($) => $._doctype_prefix,
+    ($) =>
+      seq(
+        $._markup_prefix,
+        $._markup_open,
+        optional(seq("-", optional($._damage))),
+        $._at_eof,
+      ),
   ],
-  cdata_prefix: ["incomplete_syntax", "invalid_markup"],
-  outside_cdata_prefix: [
-    "invalid_syntax",
-    "invalid_markup",
-    ($) => $._cdata_prefix,
-  ],
+  doctype_prefix: ["incomplete_syntax", "invalid_markup", doctypePrefix],
+  bad_doctype_prefix: ["invalid_syntax", "invalid_markup", doctypePrefix],
+  cdata_prefix: ["incomplete_syntax", "invalid_markup", cdataPrefix],
+  outside_cdata_prefix: ["invalid_syntax", "invalid_markup", cdataPrefix],
   literal_eof: ["incomplete_syntax", "missing_literal_quote"],
   bad_doctype: ["invalid_syntax", "misplaced_doctype", ($) => $.doctype],
   parameter_ndata: [
@@ -503,6 +492,7 @@ const problems = {
   bad_start: ["invalid_syntax", "invalid_name_start"],
   bad_prefix: ["invalid_syntax", "invalid_name_start"],
   colon: ["invalid_syntax", "extra_colon"],
+  split_colon: ["invalid_syntax", "extra_colon"],
   gap: ["invalid_syntax", "missing_attribute_separator"],
   no_equals: ["invalid_syntax", "missing_equals"],
   quote_eof: ["incomplete_syntax", "missing_attribute_quote"],
@@ -574,6 +564,39 @@ function missing($, part) {
 function inputProblems($) {
   return [issue($, "bad_char"), issue($, "decode")];
 }
+function unknownMarkup($, open, text, ...other) {
+  return prec.right(
+    seq(
+      open,
+      repeat(
+        choice(alias(text, $.markup_fragment), ...inputProblems($), ...other),
+      ),
+      optional(alias($._markup_close, ">")),
+    ),
+  );
+}
+function doctypePrefix($) {
+  return seq(
+    $._doctype_prefix,
+    $._markup_open,
+    alias($._markup_rest, $.keyword_fragment),
+    repeat(seq($._damage, alias($._markup_rest, $.keyword_fragment))),
+    optional($._damage),
+    $._at_eof,
+  );
+}
+function cdataPrefix($) {
+  return seq(
+    $._cdata_prefix,
+    $._markup_open,
+    "[",
+    optional($._damage),
+    optional(
+      seq(alias($._markup_rest, $.keyword_fragment), optional($._damage)),
+    ),
+    $._at_eof,
+  );
+}
 function misplacedDoctype($) {
   return [issue($, "bad_doctype"), issue($, "bad_doctype_prefix")];
 }
@@ -592,27 +615,14 @@ function nameToken($, name) {
 }
 
 function qualifiedName($) {
-  return seq(
-    choice(
-      field("local", $.local_name),
-      $._damaged_name,
-      issue($, "bad_start"),
-      seq(
-        choice(field("prefix", $.prefix), issue($, "bad_prefix")),
-        ":",
-        choice(
-          field("local", $.local_name),
-          $._damaged_name,
-          seq(
-            $._damage,
-            choice($.name_fragment, $._damaged_name, missing($, "local_name")),
-          ),
-          issue($, "bad_start"),
-          missing($, "local_name"),
-        ),
-      ),
+  return choice(
+    field("local", $.local_name),
+    seq(issue($, "bad_start"), repeat($._extra_name_part)),
+    seq($._split_name_part, optional($._local_part)),
+    seq(
+      choice(field("prefix", $.prefix), issue($, "bad_prefix")),
+      $._local_part,
     ),
-    repeat(seq(issue($, "colon"), optional($.name_part))),
   );
 }
 
@@ -652,6 +662,20 @@ function reference($, open, body) {
     body,
     optional($._damage),
     choice(";", missing($, "semicolon")),
+  );
+}
+
+function referenceDigits($, digits) {
+  const fragment = $.reference_digit_fragment;
+  return choice(
+    field("digits", alias(digits, $.reference_digits)),
+    seq(
+      repeat1(seq(alias($._split_digits, fragment), $._damage)),
+      alias(choice(digits, $._bad_number, $._number_prefix), fragment),
+    ),
+    issue($, "bad_number"),
+    issue($, "number_prefix"),
+    missing($, "reference_digits"),
   );
 }
 
@@ -713,52 +737,109 @@ function declarationPart($, item, value) {
   );
 }
 
-function declarationIssues($, ...items) {
-  return repeat(
-    seq(
-      $._decl_separator,
-      choice(
-        issue($, "decl_unknown_item"),
-        ...items.map((item) => issue($, `misplaced_${item}`)),
-      ),
-    ),
+function declarationIssue($, ...items) {
+  return choice(
+    issue($, "decl_unknown_item"),
+    ...items.map((item) => issue($, `misplaced_${item}`)),
   );
+}
+
+function declarationIssues($, ...items) {
+  return repeat(seq($._decl_separator, declarationIssue($, ...items)));
 }
 
 function instructionClose($, part) {
   return choice(
     seq(
       "?",
-      choice(
-        seq(optional($._damage), alias($._instruction_angle, ">")),
-        missing($, part),
-      ),
+      optional($._damage),
+      choice(alias($._instruction_angle, ">"), missing($, part)),
     ),
     issue($, `eof_${part}`),
     seq(issue($, `no_${part}`), optional(alias($._instruction_angle, ">"))),
   );
 }
 
+function dtdContent(first, rest) {
+  return [
+    "invalid_syntax",
+    "unexpected_dtd_content",
+    ($) =>
+      prec.dynamic(
+        -1,
+        seq(
+          choice(token(prec(-1, first)), $._supplementary_char),
+          optional($[rest]),
+        ),
+      ),
+  ];
+}
+
 function dtdEnd($, part, ...items) {
-  const extra = issue($, "dtd_content");
-  const tail =
-    part === "markup_close" ? choice(extra, issue($, "illegal_pe")) : extra;
+  const markup = part === "markup_close";
+  const layout = markup ? $._layout : $._markup_layout;
+  const tail = markup
+    ? choice(issue($, "dtd_content"), issue($, "illegal_pe"))
+    : issue($, "doctype_content");
   return seq(
-    repeat(choice(seq(optional($._layout), tail), ...items)),
-    optional($._layout),
+    repeat(choice(seq(optional(layout), tail), ...items)),
+    optional(layout),
     choice(">", missing($, part)),
   );
 }
 
-function requiredAfterSpace($, part, body) {
-  const absent = missing($, part);
-  if (part === "doctype_name")
-    return choice(seq($._dtd_separator, choice(body, absent)), absent);
-  return choice(
-    seq($._item_separator, body),
-    $._reference_item,
-    seq(optional($._dtd_separator), absent),
+function markupLayout($, ...extra) {
+  return repeat1(
+    choice($._s, ...inputProblems($), ...extra, issue($, "illegal_pe")),
   );
+}
+
+function itemSeparator($, separator, layout) {
+  return seq(
+    separator,
+    optional(seq(issue($, "illegal_pe"), optional(layout))),
+  );
+}
+
+function keywordItemRules(kind, extra) {
+  const separator = `_${kind}_separator`;
+  const layout = `_${kind}_layout`;
+  return {
+    [separator]: ($) =>
+      choice(
+        repeat1(choice($._s, ...inputProblems($), extra($))),
+        issue($, "dtd_gap"),
+      ),
+    [`_${kind}_item_separator`]: ($) =>
+      itemSeparator($, $[separator], $[layout]),
+    [`_${kind}_reference_item`]: ($) => {
+      const item = seq($[separator], issue($, "illegal_pe"));
+      const end = choice($._dtd_boundary, $._at_eof);
+      // A content model is the final item. Keep a fallback for an unreadable tail.
+      if (kind === "content")
+        return choice(
+          prec.dynamic(-1, item),
+          seq(item, optional($[layout]), end),
+        );
+      return seq(item, optional(seq($[layout], end)));
+    },
+  };
+}
+
+function requiredAfterSpace($, part, body, beforeItem) {
+  const kind = dtdItemKinds[part] ?? "dtd";
+  if (part === "dtd_name" || part === "doctype_name")
+    body = seq(body, optional(issue($, "dtd_name_suffix")));
+  return choice(
+    seq(beforeItem ?? $[`_${kind}_item_separator`], body),
+    $[`_${kind}_reference_item`],
+    seq(optional($[`_${kind}_separator`]), missing($, part)),
+  );
+}
+
+function declarationItem($, part, body) {
+  // An explicit name or definition can carry its own recovery penalty.
+  return requiredAfterSpace($, part, prec.dynamic(2, body));
 }
 
 function group($, first, rest) {
@@ -773,7 +854,7 @@ function groupItems($, body) {
   const item = seq(body, optional($._layout));
   return seq(
     item,
-    repeat(seq($._group_references, item)),
+    repeat(seq($._group_join, item)),
     optional($._group_references),
   );
 }
@@ -804,15 +885,34 @@ function enumeration($, item) {
   return group($, item, repeat(groupTail($, "|", item)));
 }
 
+function entityBody($, parameter) {
+  const tail = optional(ndata($, parameter));
+  return choice(
+    seq(
+      $._entity_decl_name,
+      declarationItem(
+        $,
+        "entity_definition",
+        parameter
+          ? seq(choice($.entity_value, $.external_id), tail)
+          : choice($.entity_value, seq($.external_id, tail)),
+      ),
+    ),
+    seq($._name_separator, issue($, "no_name_before_value"), $.entity_value),
+  );
+}
+
 function ndata($, parameter) {
   return seq(
+    parameter
+      ? optional($._markup_layout)
+      : choice($._markup_layout, issue($, "ndata_gap")),
     choice(
-      seq($._markup_layout, $._ndata_start),
-      parameter ? $._ndata_start : issue($, "ndata_gap"),
-    ),
-    choice(
-      $._invalid_ndata,
-      parameter ? issue($, "parameter_ndata") : $._ndata_clause,
+      seq($._ndata_prefix, $._invalid_ndata),
+      seq(
+        $._ndata_start,
+        parameter ? issue($, "parameter_ndata") : $._ndata_clause,
+      ),
     ),
   );
 }
@@ -843,7 +943,12 @@ export default grammar({
     [$.attribute_type],
     [$.default_decl],
     [$._markup_end, $.entity_decl],
-    [$._item_separator, $._reference_item],
+    [$._dtd_item_separator, $._dtd_reference_item],
+    [$._doctype_item_separator, $._doctype_reference_item],
+    [$._content_item_separator, $._content_reference_item],
+    [$._name_item_separator, $._name_reference_item],
+    [$._element_name_separator, $._name_reference_item],
+    [$._value_item_separator, $._value_reference_item],
     [$._quantifier, $._group_particle],
     [$._quantifier, $._group_references],
     [$.particle],
@@ -851,7 +956,6 @@ export default grammar({
     [$.mixed],
     [$._bare_reason],
     [$._decl_bare_reason],
-    ...attributeTypeConflicts($),
   ],
   externals: ($) => [
     $._open,
@@ -876,7 +980,9 @@ export default grammar({
     $.name_part,
     $._bad_start,
     $._bad_prefix,
+    $._prefix_colon,
     $._colon,
+    $._split_colon,
     $._gap,
     $._before_equals,
     $._no_equals,
@@ -889,6 +995,7 @@ export default grammar({
     $._repeated_ns_prefix,
     $._partial_tag,
     ...missingParts.flatMap((key) => [$[`_no_${key}`], $[`_eof_${key}`]]),
+    $._comment_start,
     $.comment_text,
     $._cdata_text_start,
     $.cdata_text,
@@ -897,8 +1004,12 @@ export default grammar({
     $._pi_data_start,
     $.processing_data,
     $.entity_name,
+    $._reference_hash,
+    $._reference_hex,
+    $._reference_x,
     $._decimal,
     $._hex,
+    $._split_digits,
     $._bad_number,
     $._number_prefix,
     $._reserved_target,
@@ -914,6 +1025,7 @@ export default grammar({
     $._cdata_eof,
     $._declaration,
     $._version_start,
+    $._version_damage,
     $._outside,
     $.notation_name,
     $.nmtoken,
@@ -970,23 +1082,40 @@ export default grammar({
     $._decl_quote_eof,
     $._empty_decl_value,
     $._dtd_boundary,
-    $._dtd_eof,
+    $._at_eof,
     $._dtd_keyword_end,
     $._dtd_keyword_damage,
+    $._unknown_dtd_markup,
+    $._bad_dtd_open,
     $._dtd_markup_rest,
     $._dtd_markup_double,
     $._dtd_markup_single,
     $._content_name,
     $._dtd_rest,
+    $._subset_content,
+    $._after_pe_punctuation,
+    $._before_value_text,
+    $._doctype_punctuation,
+    $._stray_dtd_quote,
+    $._content_punctuation,
+    $._dtd_punctuation,
+    $._dtd_name_suffix,
+    $._doctype_rest,
+    $._system_bare,
+    $._no_name_before_value,
+    $._group_gap,
+    $._no_list_before_default,
     $._no_type_before_default,
     $._dtd_gap,
     $._attdef_gap,
     $._ndata_gap,
     $._ndata_start,
+    $._ndata_prefix,
     $._parameter_marker,
     $._system_gap,
     $._supplementary_word,
     $._supplementary_hash,
+    $._default_without_value,
     $._supplementary_char,
     $._error_sentinel,
   ],
@@ -1013,35 +1142,45 @@ export default grammar({
           ),
         ),
       ),
-    _item_separator: ($) =>
-      seq(
-        $._dtd_separator,
-        optional(seq(issue($, "illegal_pe"), optional($._markup_layout))),
+    ...keywordItemRules("doctype", ($) => $._before_doctype_name),
+    ...keywordItemRules("content", ($) => $._before_content_spec),
+    ...keywordItemRules("name", ($) => issue($, "dtd_punctuation")),
+    ...keywordItemRules("value", ($) => issue($, "before_value_text")),
+    _before_doctype_name: ($) =>
+      choice(issue($, "doctype_punctuation"), issue($, "dtd_quote")),
+    _before_content_spec: ($) =>
+      prec.dynamic(
+        1,
+        choice(issue($, "content_punctuation"), issue($, "dtd_quote")),
       ),
-    _reference_item: ($) => seq($._dtd_separator, issue($, "illegal_pe")),
-    _dtd_open: ($) => seq("<", optional($._damage), "!", optional($._damage)),
-    _unknown_dtd_open: ($) =>
+    _doctype_layout: ($) => markupLayout($, $._before_doctype_name),
+    _content_layout: ($) => markupLayout($, $._before_content_spec),
+    _name_layout: ($) => markupLayout($, issue($, "dtd_punctuation")),
+    _value_layout: ($) =>
       seq(
-        $._dtd_open,
         choice(
-          "-",
-          invalidKeyword($, dtdMarkup),
-          token(prec(-1, /[^<>\]"']/)),
-          $._supplementary_char,
-          $._dtd_boundary,
-          $._dtd_markup_literal,
+          $._markup_layout,
+          seq(issue($, "after_pe_punctuation"), optional($._markup_layout)),
         ),
+        repeat(seq(issue($, "dtd_punctuation"), optional($._markup_layout))),
       ),
+    _dtd_item_separator: ($) =>
+      itemSeparator($, $._dtd_separator, $._markup_layout),
+    _dtd_reference_item: ($) => seq($._dtd_separator, issue($, "illegal_pe")),
+    _markup_open: ($) =>
+      seq("<", optional($._damage), "!", optional($._damage)),
     _dtd_markup_literal: ($) =>
       choice(
         ...[
-          [/"/, $._dtd_markup_double],
-          [/'/, $._dtd_markup_single],
+          ['"', $._dtd_markup_double],
+          ["'", $._dtd_markup_single],
         ].map(([delimiter, text]) =>
           prec.right(
             seq(
               delimiter,
-              repeat(choice(text, ...inputProblems($))),
+              repeat(
+                choice(alias(text, $.markup_fragment), ...inputProblems($)),
+              ),
               optional(delimiter),
             ),
           ),
@@ -1052,11 +1191,11 @@ export default grammar({
     _dtd_separator: ($) => choice($._layout, issue($, "dtd_gap")),
     doctype: ($) =>
       seq(
-        $._dtd_open,
+        $._markup_open,
         keyword($, "DOCTYPE"),
         requiredAfterSpace($, "doctype_name", field("name", $.tag_name)),
-        optional(seq($._layout, $.external_id)),
-        optional(seq(optional($._layout), $.internal_subset)),
+        optional(seq($._markup_layout, $.external_id)),
+        optional(seq(optional($._markup_layout), $.internal_subset)),
         $._doctype_end,
       ),
     internal_subset: ($) =>
@@ -1068,6 +1207,7 @@ export default grammar({
             ...inputProblems($),
             issue($, "dtd_markup_prefix"),
             issue($, "unknown_dtd_markup"),
+            issue($, "subset_content"),
             $.element_decl,
             $.attlist_decl,
             $.entity_decl,
@@ -1079,11 +1219,14 @@ export default grammar({
         ),
         choice("]", missing($, "subset_close")),
       ),
+    // Resolve the keyword against a possible name before choosing the literals.
+    _system_keyword: ($) => prec.dynamic(3, boundedKeyword($, "SYSTEM")),
+    _public_keyword: ($) => prec.dynamic(3, boundedKeyword($, "PUBLIC")),
     external_id: ($) =>
       choice(
         $._invalid_external_id,
-        seq(keyword($, "SYSTEM"), $._system_id),
-        seq(keyword($, "PUBLIC"), $._public_id, $._system_id),
+        seq($._system_keyword, $._system_id),
+        seq($._public_keyword, $._public_id, $._system_id),
       ),
     _invalid_external_id: ($) =>
       choice(
@@ -1104,14 +1247,18 @@ export default grammar({
       ),
     _public_id: ($) => requiredAfterSpace($, "pubid_literal", $.pubid_literal),
     _system_id: ($) =>
-      requiredAfterSpace($, "system_literal", $.system_literal),
+      requiredAfterSpace(
+        $,
+        "system_literal",
+        choice($.system_literal, issue($, "bare_system")),
+      ),
     _following_system_id: ($) =>
       seq(choice($._layout, issue($, "system_gap")), $.system_literal),
     _notation_external_id: ($) =>
       choice(
         $._invalid_external_id,
-        seq(keyword($, "SYSTEM"), $._system_id),
-        seq(keyword($, "PUBLIC"), $._public_id, $._following_system_id),
+        seq($._system_keyword, $._system_id),
+        seq($._public_keyword, $._public_id, $._following_system_id),
       ),
     system_literal: ($) => literal($, $._system_double, $._system_single),
     pubid_literal: ($) =>
@@ -1120,18 +1267,20 @@ export default grammar({
       ]),
     element_decl: ($) =>
       seq(
-        $._dtd_open,
+        $._markup_open,
         keyword($, "ELEMENT"),
-        $._dtd_tag_name,
+        $._element_name,
         requiredAfterSpace(
           $,
           "content_spec",
           choice(
-            field(
-              "content",
-              choice(...dtdKeywords.content, $.mixed, $.children),
+            prec.dynamic(
+              2,
+              choice(
+                field("content", choice($.mixed, $.children)),
+                ...dtdKeywords.content.map((word) => boundedKeyword($, word)),
+              ),
             ),
-            ...dtdKeywords.content.flatMap((word) => splitKeyword($, word)),
             dtdKeywordIssue($, "content"),
             issue($, "bare_content"),
             $._unexpected_pcdata,
@@ -1141,15 +1290,35 @@ export default grammar({
       ),
     _dtd_tag_name: ($) =>
       requiredAfterSpace($, "dtd_name", field("name", $.tag_name)),
+    _element_name: ($) =>
+      requiredAfterSpace(
+        $,
+        "dtd_name",
+        field("name", $.tag_name),
+        $._element_name_separator,
+      ),
+    _element_name_separator: ($) =>
+      itemSeparator(
+        $,
+        $._name_separator,
+        choice($._element_name_layout, $._dtd_gap),
+      ),
+    _element_name_layout: ($) =>
+      markupLayout(
+        $,
+        issue($, "dtd_punctuation"),
+        // After a reference, punctuation can introduce a name or a content model.
+        prec.dynamic(3, issue($, "content_punctuation")),
+      ),
     children: ($) => seq(choice($.choice, $.sequence), optional($._quantifier)),
     _quantifier: ($) => seq(optional($._damage), choice("?", "*", "+")),
     _mixed_quantifier: ($) => choice("*", issue($, "mixed_quantifier")),
     choice: ($) => contentGroup($, "|", "choice_comma"),
     sequence: ($) => contentGroup($, ",", "sequence_bar"),
-    _markup_layout: ($) =>
-      repeat1(choice($._s, ...inputProblems($), issue($, "illegal_pe"))),
+    _markup_layout: ($) => markupLayout($),
     _group_references: ($) =>
       prec.right(seq(issue($, "illegal_pe"), optional($._markup_layout))),
+    _group_join: ($) => choice($._group_references, issue($, "group_gap")),
     _group_particle: ($) =>
       groupSlot($, groupItems($, choice($.particle, $._unexpected_pcdata))),
     _unexpected_pcdata: ($) =>
@@ -1169,7 +1338,7 @@ export default grammar({
       seq(
         "(",
         optional($._layout),
-        choice(keyword($, "#PCDATA"), $._invalid_pcdata),
+        choice(boundedKeyword($, "#PCDATA"), $._invalid_pcdata),
         optional($._layout),
         choice(
           seq(
@@ -1180,7 +1349,7 @@ export default grammar({
           seq(
             choice(
               seq(optional($._group_references), $._mixed_tail),
-              seq($._group_references, $._mixed_items),
+              seq($._group_join, $._mixed_items),
             ),
             repeat($._mixed_tail),
             $._group_close,
@@ -1199,7 +1368,7 @@ export default grammar({
       ),
     attlist_decl: ($) =>
       seq(
-        $._dtd_open,
+        $._markup_open,
         keyword($, "ATTLIST"),
         $._dtd_tag_name,
         dtdEnd(
@@ -1228,14 +1397,20 @@ export default grammar({
       ),
     attribute_type: ($) =>
       choice(
-        ...attributeTypes.map((word) => keyword($, word)),
+        ...attributeTypes.map((word) => boundedKeyword($, word)),
         seq(
           choice(dtdKeywordIssue($, "type"), issue($, "bad_dtd_word")),
           optional(seq(optional($._layout), $._notation_list)),
         ),
         seq(
-          keyword($, "NOTATION"),
-          requiredAfterSpace($, "notation_list", $._notation_list),
+          $._bounded_NOTATION,
+          choice(
+            issue($, "no_list_before_default"),
+            seq(
+              $._dtd_keyword_end,
+              requiredAfterSpace($, "notation_list", $._notation_list),
+            ),
+          ),
         ),
         enumeration($, $._enumeration_item),
       ),
@@ -1245,8 +1420,10 @@ export default grammar({
     _notation_list: ($) => enumeration($, $._notation_item),
     default_decl: ($) =>
       choice(
-        keyword($, "#REQUIRED"),
-        keyword($, "#IMPLIED"),
+        seq(
+          $._default_without_value,
+          choice(keyword($, "#REQUIRED"), keyword($, "#IMPLIED")),
+        ),
         seq(
           choice(
             dtdKeywordIssue($, "default"),
@@ -1256,7 +1433,7 @@ export default grammar({
           optional(seq(optional($._layout), $.attribute_value)),
         ),
         seq(
-          keyword($, "#FIXED"),
+          boundedKeyword($, "#FIXED"),
           requiredAfterSpace($, "default_value", $.attribute_value),
         ),
         $.attribute_value,
@@ -1266,42 +1443,34 @@ export default grammar({
         field("name", nameToken($, $.entity_name)),
         issue($, "bad_entity"),
       ),
+    _entity_decl_name: ($) => declarationItem($, "dtd_name", $._entity),
     entity_decl: ($) =>
       seq(
-        $._dtd_open,
+        $._markup_open,
         keyword($, "ENTITY"),
         choice(
           seq(
-            $._dtd_separator,
+            $._name_separator,
             alias($._parameter_marker, "%"),
-            requiredAfterSpace($, "dtd_name", $._entity),
-            requiredAfterSpace(
-              $,
-              "entity_definition",
-              seq(
-                choice($.entity_value, $.external_id),
-                optional(ndata($, true)),
-              ),
-            ),
+            entityBody($, true),
           ),
-          seq(
-            requiredAfterSpace($, "dtd_name", $._entity),
-            requiredAfterSpace(
-              $,
-              "entity_definition",
-              choice(
-                $.entity_value,
-                seq($.external_id, optional(ndata($, false))),
-              ),
-            ),
-          ),
+          entityBody($, false),
         ),
         $._markup_end,
       ),
     _invalid_ndata: ($) =>
-      seq(dtdKeywordIssue($, "ndata"), optional(seq($._layout, $._notation))),
+      prec.dynamic(
+        1,
+        seq(dtdKeywordIssue($, "ndata"), optional(seq($._layout, $._notation))),
+      ),
     _ndata_clause: ($) =>
-      seq(keyword($, "NDATA"), requiredAfterSpace($, "dtd_name", $._notation)),
+      prec.dynamic(
+        2,
+        seq(
+          keyword($, "NDATA"),
+          requiredAfterSpace($, "dtd_name", $._notation),
+        ),
+      ),
     entity_value: ($) =>
       literal($, $._entity_double, $._entity_single, [
         $.character_reference,
@@ -1311,24 +1480,26 @@ export default grammar({
     parameter_entity_reference: ($) => entityReference($, "%"),
     _notation: ($) =>
       choice(nameToken($, $.notation_name), issue($, "bad_notation")),
+    _notation_decl_name: ($) =>
+      declarationItem(
+        $,
+        "dtd_name",
+        choice(
+          field("name", nameToken($, $.notation_name)),
+          issue($, "bad_notation"),
+        ),
+      ),
     notation_decl: ($) =>
       seq(
-        $._dtd_open,
+        $._markup_open,
         keyword($, "NOTATION"),
-        requiredAfterSpace(
-          $,
-          "dtd_name",
-          choice(
-            field("name", nameToken($, $.notation_name)),
-            issue($, "bad_notation"),
-          ),
-        ),
-        requiredAfterSpace(
+        $._notation_decl_name,
+        declarationItem(
           $,
           "external_id",
           choice(
             alias($._notation_external_id, $.external_id),
-            seq(keyword($, "PUBLIC"), $._public_id),
+            prec.dynamic(3, seq($._public_keyword, $._public_id)),
           ),
         ),
         $._markup_end,
@@ -1349,25 +1520,53 @@ export default grammar({
         keyword($, "xml"),
         repeat(seq($._version_start, $._before_version)),
         choice(
-          seq($._version_start, $._leading_separator, $.version_info),
-          missing($, "version"),
-        ),
-        declarationIssues($, "version"),
-        optional(
           seq(
-            $._decl_separator,
+            choice(
+              seq($._version_start, $._leading_separator, $.version_info),
+              missing($, "version"),
+            ),
+            choice(
+              $._declaration_close,
+              seq($._decl_separator, $._after_version),
+            ),
+          ),
+          seq(
+            // Damage before a missing version also separates the next item.
+            repeat1(
+              seq(
+                $._version_damage,
+                optional($._s),
+                choice(...inputProblems($)),
+              ),
+            ),
+            missing($, "version"),
+            choice($._declaration_close, seq(optional($._s), $._after_version)),
+          ),
+        ),
+      ),
+    _declaration_close: ($) =>
+      seq(optional($._decl_layout), instructionClose($, "declaration_close")),
+    _after_version: ($) =>
+      seq(
+        repeat(seq($._after_version_issue, $._decl_separator)),
+        choice(
+          seq($._after_version_issue, $._declaration_close),
+          seq(
             $.encoding_decl,
             declarationIssues($, "version", "encoding"),
+            choice(
+              $._declaration_close,
+              seq($._decl_separator, $._standalone_tail),
+            ),
           ),
+          $._standalone_tail,
         ),
-        optional(
-          seq(
-            $._decl_separator,
-            $.standalone_decl,
-            declarationIssues($, "version", "encoding", "standalone"),
-          ),
-        ),
-        optional($._decl_layout),
+      ),
+    _after_version_issue: ($) => declarationIssue($, "version"),
+    _standalone_tail: ($) =>
+      seq(
+        $.standalone_decl,
+        declarationIssues($, "version", "encoding", "standalone"),
         $._declaration_close,
       ),
     _before_version: ($) =>
@@ -1380,7 +1579,6 @@ export default grammar({
         seq($._leading_separator, issue($, "decl_unknown_item")),
       ),
     _unknown_value: ($) => declarationValue($, null, null),
-    _declaration_close: ($) => instructionClose($, "declaration_close"),
     _leading_separator: ($) => choice($._layout, issue($, "decl_gap")),
     _decl_separator: ($) => choice($._decl_layout, issue($, "decl_gap")),
     _decl_layout: ($) =>
@@ -1425,11 +1623,12 @@ export default grammar({
       declarationValue($, "standalone", $.standalone_value),
     standalone_value: ($) => choice(alias($._yes, "yes"), alias($._no, "no")),
     _damage: ($) => repeat1(choice(...inputProblems($))),
-    _bad_word_rest: ($) =>
+    _extra_keyword_text: ($) =>
       seq(
-        repeat(seq($._dtd_keyword_damage, $._damage, badWord($))),
+        repeat1(seq($._dtd_keyword_damage, $._damage, badWord($))),
         $._dtd_keyword_end,
       ),
+    _bad_word_rest: ($) => choice($._dtd_keyword_end, $._extra_keyword_text),
     _quoted_gap: ($) =>
       prec.dynamic(1, seq(repeat1(seq($._damage, $._s)), optional($._damage))),
     _layout: ($) => repeat1(choice($._s, ...inputProblems($))),
@@ -1505,10 +1704,43 @@ export default grammar({
         repeat(choice($._s, issue($, "end_tag_content"), ...inputProblems($))),
         choice(">", missing($, "tag_close")),
       ),
-    _damaged_name: ($) =>
+    _split_fragments: ($) =>
+      repeat1(
+        prec.right(seq(alias($._split_name, $.name_fragment), $._damage)),
+      ),
+    _damaged_name: ($) => seq($._split_fragments, $.name_fragment),
+    _split_name_part: ($) =>
+      seq($._split_fragments, optional(alias($.name_part, $.name_fragment))),
+    _part_after_damage: ($) =>
+      choice($._split_name_part, alias($.name_part, $.name_fragment)),
+    _extra_name_part: ($) =>
+      choice(
+        seq(
+          issue($, "colon"),
+          optional(choice($.name_part, $._split_name_part)),
+        ),
+        prec.right(
+          seq(
+            issue($, "split_colon"),
+            $._damage,
+            optional($._part_after_damage),
+          ),
+        ),
+      ),
+    _local_part: ($) =>
       seq(
-        repeat1(seq(alias($._split_name, $.name_fragment), $._damage)),
-        $.name_fragment,
+        alias($._prefix_colon, ":"),
+        choice(
+          field("local", $.local_name),
+          $._split_name_part,
+          seq(
+            $._damage,
+            choice($._part_after_damage, missing($, "local_name")),
+          ),
+          issue($, "bad_start"),
+          missing($, "local_name"),
+        ),
+        repeat($._extra_name_part),
       ),
     tag_name: qualifiedName,
     attribute_name: qualifiedName,
@@ -1537,27 +1769,31 @@ export default grammar({
         ),
       ),
     entity_reference: ($) => entityReference($, "&"),
+    _decimal_open: ($) =>
+      choice("&#", seq("&", $._damage, alias($._reference_hash, "#"))),
+    _hex_open: ($) =>
+      choice(
+        "&#x",
+        seq("&", $._damage, alias($._reference_hex, "#x")),
+        seq($._decimal_open, $._damage, alias($._reference_x, "x")),
+      ),
+    _decimal_reference_digits: ($) => referenceDigits($, $._decimal),
+    _hex_reference_digits: ($) => referenceDigits($, $._hex),
     character_reference: ($) =>
       choice(
-        ...[
-          ["&#", $._decimal],
-          ["&#x", $._hex],
-        ].map(([open, digits]) =>
-          reference(
-            $,
-            open,
-            choice(
-              field("digits", alias(digits, $.reference_digits)),
-              issue($, "bad_number"),
-              issue($, "number_prefix"),
-              missing($, "reference_digits"),
-            ),
-          ),
-        ),
+        reference($, $._decimal_open, $._decimal_reference_digits),
+        reference($, $._hex_open, $._hex_reference_digits),
       ),
     comment: ($) =>
       seq(
-        "<!--",
+        choice(
+          "<!--",
+          seq(
+            $._markup_open,
+            $._comment_start,
+            choice("--", seq("-", $._damage, "-")),
+          ),
+        ),
         repeat(
           choice(
             $.comment_text,
@@ -1569,10 +1805,11 @@ export default grammar({
       ),
     cdata_section: ($) =>
       seq(
-        "<",
-        "!",
+        $._markup_open,
         "[",
+        optional($._damage),
         "CDATA",
+        optional($._damage),
         "[",
         repeat(
           choice(seq($._cdata_text_start, $.cdata_text), ...inputProblems($)),

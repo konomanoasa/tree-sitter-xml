@@ -41,6 +41,22 @@ test("Names retain their roles inside a duplicate attribute issue", () => {
     ["tag.delimiter", ">"],
   ]);
 });
+test("Name parts after extra colons keep the tag or attribute capture", () => {
+  assert.deepEqual(
+    captures("<a:b:c d:e:f='v'/>").filter(([, text]) => /^[a-f:]$/.test(text)),
+    [
+      ["module", "a"],
+      ["punctuation.delimiter", ":"],
+      ["tag", "b"],
+      ["tag", "c"],
+      ["module", "d"],
+      ["punctuation.delimiter", ":"],
+      ["tag.attribute", "e"],
+      ["tag.attribute", "f"],
+    ],
+  );
+});
+
 test("Only written name fragments receive the original name's capture", () => {
   const input =
     "<?a\0b?><!DOCTYPE r [<!ENTITY c\0d ''><!NOTATION e\0f SYSTEM ''><!ATTLIST r k (g\0h|j) 'j'>]><i\0j k\0l='v'>&m\0n;</r>";
@@ -99,6 +115,18 @@ test("XML and DTD opening punctuation is separate from each keyword", () => {
       ["keyword", "PUBLIC"],
     ],
   );
+});
+
+test("Unknown markup captures delimiters without highlighting fragments or input failures", () => {
+  assert.deepEqual(captures("<!x\0y><r/>"), [
+    ["punctuation.delimiter", "<"],
+    ["punctuation.delimiter", "!"],
+    ["punctuation.delimiter", ">"],
+    ["tag.delimiter", "<"],
+    ["tag", "r"],
+    ["tag.delimiter", "/"],
+    ["tag.delimiter", ">"],
+  ]);
 });
 
 test("Unclosed CDATA keeps its opening punctuation and keyword", () => {
@@ -206,7 +234,35 @@ test("the CLI validates capture names and renders tag delimiters while leaving b
   );
 });
 
-test("Interrupted delimiters retain their roles without capturing the intervening character", () => {
+test("Interrupted delimiters and digits retain their roles without capturing the intervening character", () => {
+  assert.deepEqual(captures("<\0!-\0-a>b--><r>&\0#65;&#\0x41;&\0#x4\0F;</r>"), [
+    ["comment", "<"],
+    ["comment", "!"],
+    ["comment", "-"],
+    ["comment", "-"],
+    ["comment", "a>b"],
+    ["comment", "-->"],
+    ["tag.delimiter", "<"],
+    ["tag", "r"],
+    ["tag.delimiter", ">"],
+    ["character.special", "&"],
+    ["character.special", "#"],
+    ["character.special", "65"],
+    ["character.special", ";"],
+    ["character.special", "&#"],
+    ["character.special", "x"],
+    ["character.special", "41"],
+    ["character.special", ";"],
+    ["character.special", "&"],
+    ["character.special", "#x"],
+    ["character.special", "4"],
+    ["character.special", "F"],
+    ["character.special", ";"],
+    ["tag.delimiter", "<"],
+    ["tag.delimiter", "/"],
+    ["tag", "r"],
+    ["tag.delimiter", ">"],
+  ]);
   assert.deepEqual(captures("<\0?p?\0><r><\0/r>"), [
     ["punctuation.delimiter", "<"],
     ["punctuation.delimiter", "?"],
@@ -235,11 +291,36 @@ test("Partial closing delimiters keep their capture within their owner", () => {
     ["keyword", "p"],
     ["punctuation.delimiter", "?"],
   ]);
+});
+
+test("DTD separators and quantifiers retain their roles in valid and recovered groups", () => {
+  const symbols = (source) =>
+    captures(source).filter(([, text]) => /^[?,|+*]$/.test(text));
   assert.deepEqual(
-    captures("<!DOCTYPE r [<!ELEMENT r (x?)>]><r/>").filter(
-      ([, text]) => text === "?",
+    symbols(
+      "<!DOCTYPE r [<!ELEMENT r (a?,(b|c)+)*><!ELEMENT s (d|e)?><!ELEMENT t (#PCDATA|a)*><!ATTLIST r k (x|y) #IMPLIED>]><r/>",
     ),
-    [],
+    [
+      ["operator", "?"],
+      ["punctuation.delimiter", ","],
+      ["punctuation.delimiter", "|"],
+      ["operator", "+"],
+      ["operator", "*"],
+      ["punctuation.delimiter", "|"],
+      ["operator", "?"],
+      ["punctuation.delimiter", "|"],
+      ["operator", "*"],
+      ["punctuation.delimiter", "|"],
+    ],
+  );
+  assert.deepEqual(
+    symbols("<!DOCTYPE r [<!ELEMENT r (a,b|c)><!ELEMENT s (#PCDATA|a)?>]><r/>"),
+    [
+      ["punctuation.delimiter", ","],
+      ["punctuation.delimiter", "|"],
+      ["punctuation.delimiter", "|"],
+      ["operator", "?"],
+    ],
   );
 });
 

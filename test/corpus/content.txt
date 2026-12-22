@@ -96,7 +96,8 @@ A CDATA prefix at EOF in content can still be completed
         (local_name)))
     (syntax_issue
       (incomplete_syntax
-        (invalid_markup)))
+        (invalid_markup
+          (keyword_fragment))))
     (syntax_issue
       (incomplete_syntax
         (missing_end_tag)))))
@@ -326,7 +327,8 @@ Malformed declaration does not swallow a sibling
         (local_name)))
     (syntax_issue
       (invalid_syntax
-        (invalid_markup)))
+        (invalid_markup
+          (markup_fragment))))
     (element
       (empty_element_tag
         (tag_name

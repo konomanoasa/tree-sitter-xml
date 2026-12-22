@@ -255,7 +255,11 @@ A CDATA prefix outside the document element cannot be completed
 0:0 - 0:5   document
 0:0 - 0:5     issue: syntax_issue
 0:0 - 0:5       invalid_syntax
-0:0 - 0:5         invalid_markup `<![CD`
+0:0 - 0:5         invalid_markup
+0:0 - 0:1           "<"
+0:1 - 0:2           "!"
+0:2 - 0:3           "["
+0:3 - 0:5           keyword_fragment `CD`
 0:5 - 0:5     issue: syntax_issue
 0:5 - 0:5       incomplete_syntax
 0:5 - 0:5         missing_root_element

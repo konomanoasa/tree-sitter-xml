@@ -367,7 +367,8 @@ A document type prefix after the document type cannot be completed
       (local_name)))
   (syntax_issue
     (invalid_syntax
-      (invalid_markup)))
+      (invalid_markup
+        (keyword_fragment))))
   (syntax_issue
     (incomplete_syntax
       (missing_root_element))))
@@ -406,7 +407,8 @@ A document type prefix inside an element cannot be completed
         (local_name)))
     (syntax_issue
       (invalid_syntax
-        (invalid_markup)))
+        (invalid_markup
+          (keyword_fragment))))
     (syntax_issue
       (incomplete_syntax
         (missing_end_tag)))))
@@ -702,6 +704,187 @@ Missing separators keep declaration names and trailing text stays outside the en
 0:49 - 0:50         ">"
 
 ==================
+An unquoted system identifier and extra text on either side of the subset close have separate owners
+:cst
+==================
+<!DOCTYPE r SYSTEM x [x ]]><r/>
+---
+
+0:0  - 0:31   document
+0:0  - 0:27     doctype
+0:0  - 0:1        "<"
+0:1  - 0:2        "!"
+0:2  - 0:9        "DOCTYPE"
+0:10 - 0:11       name: tag_name
+0:10 - 0:11         local: local_name `r`
+0:12 - 0:20       external_id
+0:12 - 0:18         "SYSTEM"
+0:19 - 0:20         issue: syntax_issue
+0:19 - 0:20           invalid_syntax
+0:19 - 0:20             unquoted_system_literal
+0:19 - 0:20               literal_text `x`
+0:21 - 0:25       internal_subset
+0:21 - 0:22         "["
+0:22 - 0:23         issue: syntax_issue
+0:22 - 0:23           invalid_syntax
+0:22 - 0:23             unexpected_dtd_content `x`
+0:24 - 0:25         "]"
+0:25 - 0:26       issue: syntax_issue
+0:25 - 0:26         invalid_syntax
+0:25 - 0:26           unexpected_dtd_content `]`
+0:26 - 0:27       ">"
+0:27 - 0:31     root: element
+0:27 - 0:31       empty_element_tag: empty_element_tag
+0:27 - 0:28         "<"
+0:28 - 0:29         name: tag_name
+0:28 - 0:29           local: local_name `r`
+0:29 - 0:30         "/"
+0:30 - 0:31         ">"
+
+==================
+A less-than sign followed by a name cannot become a declaration by appending more input
+:cst
+==================
+<!DOCTYPE r [<EN
+---
+
+0:0  - 0:16   document
+0:0  - 0:16     doctype
+0:0  - 0:1        "<"
+0:1  - 0:2        "!"
+0:2  - 0:9        "DOCTYPE"
+0:10 - 0:11       name: tag_name
+0:10 - 0:11         local: local_name `r`
+0:12 - 0:16       internal_subset
+0:12 - 0:13         "["
+0:13 - 0:16         issue: syntax_issue
+0:13 - 0:16           invalid_syntax
+0:13 - 0:16             invalid_markup
+0:13 - 0:14               "<"
+0:14 - 0:16               markup_fragment `EN`
+0:16 - 0:16         issue: syntax_issue
+0:16 - 0:16           incomplete_syntax
+0:16 - 0:16             missing_subset_close
+0:16 - 0:16       issue: syntax_issue
+0:16 - 0:16         incomplete_syntax
+0:16 - 0:16           missing_doctype_close
+0:16 - 0:16     issue: syntax_issue
+0:16 - 0:16       incomplete_syntax
+0:16 - 0:16         missing_root_element
+
+==================
+Declaration name errors preserve the content specification, entity value and both adjacent particles
+:cst
+==================
+<!DOCTYPE r [<!ELEMENT a,b EMPTY><!ENTITY 'v'><!ELEMENT r (a b)>]><r/>
+---
+
+0:0  - 0:70   document
+0:0  - 0:66     doctype
+0:0  - 0:1        "<"
+0:1  - 0:2        "!"
+0:2  - 0:9        "DOCTYPE"
+0:10 - 0:11       name: tag_name
+0:10 - 0:11         local: local_name `r`
+0:12 - 0:65       internal_subset
+0:12 - 0:13         "["
+0:13 - 0:33         element_decl
+0:13 - 0:14           "<"
+0:14 - 0:15           "!"
+0:15 - 0:22           "ELEMENT"
+0:23 - 0:24           name: tag_name
+0:23 - 0:24             local: local_name `a`
+0:24 - 0:26           issue: syntax_issue
+0:24 - 0:26             invalid_syntax
+0:24 - 0:26               unexpected_dtd_content `,b`
+0:27 - 0:32           "EMPTY"
+0:32 - 0:33           ">"
+0:33 - 0:46         entity_decl
+0:33 - 0:34           "<"
+0:34 - 0:35           "!"
+0:35 - 0:41           "ENTITY"
+0:42 - 0:42           issue: syntax_issue
+0:42 - 0:42             invalid_syntax
+0:42 - 0:42               missing_dtd_name
+0:42 - 0:45           entity_value
+0:42 - 0:43             "'"
+0:43 - 0:44             literal_text `v`
+0:44 - 0:45             "'"
+0:45 - 0:46           ">"
+0:46 - 0:64         element_decl
+0:46 - 0:47           "<"
+0:47 - 0:48           "!"
+0:48 - 0:55           "ELEMENT"
+0:56 - 0:57           name: tag_name
+0:56 - 0:57             local: local_name `r`
+0:58 - 0:63           content: children
+0:58 - 0:63             sequence
+0:58 - 0:59               "("
+0:59 - 0:60               particle
+0:59 - 0:60                 tag_name
+0:59 - 0:60                   local: local_name `a`
+0:61 - 0:61               issue: syntax_issue
+0:61 - 0:61                 invalid_syntax
+0:61 - 0:61                   missing_group_separator
+0:61 - 0:62               particle
+0:61 - 0:62                 tag_name
+0:61 - 0:62                   local: local_name `b`
+0:62 - 0:63               ")"
+0:63 - 0:64           ">"
+0:64 - 0:65         "]"
+0:65 - 0:66       ">"
+0:66 - 0:70     root: element
+0:66 - 0:70       empty_element_tag: empty_element_tag
+0:66 - 0:67         "<"
+0:67 - 0:68         name: tag_name
+0:67 - 0:68           local: local_name `r`
+0:68 - 0:69         "/"
+0:69 - 0:70         ">"
+
+==================
+Punctuation after DTD keywords leaves the notation name, enumeration and fixed value intact
+==================
+<!DOCTYPE r [<!ENTITY e SYSTEM 's' NDATA # n><!ATTLIST r a NOTATION ,(n|m) #FIXED @'x'>]><r/>
+---
+
+(document
+  (doctype
+    name: (tag_name
+      local: (local_name))
+    (internal_subset
+      (entity_decl
+        name: (entity_name)
+        (external_id
+          (system_literal
+            (literal_text)))
+        issue: (syntax_issue
+          (invalid_syntax
+            (unexpected_dtd_content)))
+        (notation_name))
+      (attlist_decl
+        name: (tag_name
+          local: (local_name))
+        (attribute_definition
+          name: (attribute_name
+            local: (local_name))
+          (attribute_type
+            issue: (syntax_issue
+              (invalid_syntax
+                (unexpected_dtd_content)))
+            (notation_name)
+            (notation_name))
+          (default_decl
+            issue: (syntax_issue
+              (invalid_syntax
+                (unexpected_dtd_content)))
+            (attribute_value
+              (attribute_text)))))))
+  root: (element
+    empty_element_tag: (empty_element_tag
+      name: (tag_name
+        local: (local_name)))))
+
+==================
 Adjacent attribute definitions keep their separate types and defaults
 ==================
 <!DOCTYPE r [<!ATTLIST r x CDATA 'a'y CDATA #IMPLIED>]><r/>
@@ -780,7 +963,8 @@ Unknown markup and a bare content name leave the next element declaration in the
     (internal_subset
       issue: (syntax_issue
         (invalid_syntax
-          (invalid_markup)))
+          (invalid_markup
+            (markup_fragment))))
       (element_decl
         name: (tag_name
           local: (local_name))
@@ -792,6 +976,52 @@ Unknown markup and a bare content name leave the next element declaration in the
       (element_decl
         name: (tag_name
           local: (local_name)))))
+  root: (element
+    empty_element_tag: (empty_element_tag
+      name: (tag_name
+        local: (local_name)))))
+
+==================
+Punctuation and quoted text after parameter references leave element names and the mixed model intact
+==================
+<!DOCTYPE e [<!ELEMENT %p; @#IMPLIED><!ELEMENT %p;e @'v' (#PCDATA)>]><e/>
+---
+
+(document
+  (doctype
+    name: (tag_name
+      local: (local_name))
+    (internal_subset
+      (element_decl
+        issue: (syntax_issue
+          (invalid_syntax
+            (parameter_reference_in_declaration
+              (parameter_entity_reference
+                name: (entity_name)))))
+        issue: (syntax_issue
+          (invalid_syntax
+            (unexpected_dtd_content)))
+        name: (tag_name
+          local: (local_name))
+        issue: (syntax_issue
+          (invalid_syntax
+            (missing_content_spec))))
+      (element_decl
+        issue: (syntax_issue
+          (invalid_syntax
+            (parameter_reference_in_declaration
+              (parameter_entity_reference
+                name: (entity_name)))))
+        name: (tag_name
+          local: (local_name))
+        issue: (syntax_issue
+          (invalid_syntax
+            (unexpected_dtd_content)))
+        issue: (syntax_issue
+          (invalid_syntax
+            (unexpected_dtd_content
+              (literal_text))))
+        content: (mixed))))
   root: (element
     empty_element_tag: (empty_element_tag
       name: (tag_name
@@ -896,46 +1126,78 @@ An unknown attribute type keeps its default and forbidden NDATA retains the nota
 ==================
 Parameter references are allowed between declarations and retained as issues inside them
 ==================
-<!DOCTYPE r [%p;<!ELEMENT r (%x;|y)><!ATTLIST r %a; id ID #REQUIRED>]><r/>
+<!DOCTYPE %d; r %t; [%p;<!ELEMENT r (%x;|y)><!ATTLIST r %a; id ID #REQUIRED>]><r/>
 ---
 
 (document
   (doctype
-    (tag_name
-      (local_name))
+    issue: (syntax_issue
+      (invalid_syntax
+        (parameter_reference_in_declaration
+          (parameter_entity_reference
+            name: (entity_name)))))
+    name: (tag_name
+      local: (local_name))
+    issue: (syntax_issue
+      (invalid_syntax
+        (parameter_reference_in_declaration
+          (parameter_entity_reference
+            name: (entity_name)))))
     (internal_subset
       (parameter_entity_reference
-        (entity_name))
+        name: (entity_name))
       (element_decl
-        (tag_name
-          (local_name))
-        (children
+        name: (tag_name
+          local: (local_name))
+        content: (children
           (choice
-            (syntax_issue
+            issue: (syntax_issue
               (invalid_syntax
                 (parameter_reference_in_declaration
                   (parameter_entity_reference
-                    (entity_name)))))
+                    name: (entity_name)))))
             (particle
               (tag_name
-                (local_name))))))
+                local: (local_name))))))
       (attlist_decl
-        (tag_name
-          (local_name))
-        (syntax_issue
+        name: (tag_name
+          local: (local_name))
+        issue: (syntax_issue
           (invalid_syntax
             (parameter_reference_in_declaration
               (parameter_entity_reference
-                (entity_name)))))
+                name: (entity_name)))))
         (attribute_definition
-          (attribute_name
-            (local_name))
+          name: (attribute_name
+            local: (local_name))
           (attribute_type)
           (default_decl)))))
-  (element
-    (empty_element_tag
-      (tag_name
-        (local_name)))))
+  root: (element
+    empty_element_tag: (empty_element_tag
+      name: (tag_name
+        local: (local_name)))))
+
+==================
+A stray closing bracket and opening parenthesis leave the doctype name and subset intact
+==================
+<!DOCTYPE](r [<!ELEMENT r EMPTY>]><r/>
+---
+
+(document
+  (doctype
+    issue: (syntax_issue
+      (invalid_syntax
+        (unexpected_dtd_content)))
+    name: (tag_name
+      local: (local_name))
+    (internal_subset
+      (element_decl
+        name: (tag_name
+          local: (local_name)))))
+  root: (element
+    empty_element_tag: (empty_element_tag
+      name: (tag_name
+        local: (local_name)))))
 
 ==================
 A doctype prefix still needs a name

@@ -1,12 +1,14 @@
 (tag_name
   [
     (local_name)
+    (name_part)
     (name_fragment)
   ] @tag)
 
 (attribute_name
   [
     (local_name)
+    (name_part)
     (name_fragment)
   ] @tag.attribute)
 
@@ -38,7 +40,20 @@
     ] @tag.delimiter)
 ]
 
-"=" @operator
+[
+  "="
+  "*"
+  "+"
+] @operator
+
+[
+  (particle
+    "?" @operator)
+  (children
+    "?" @operator)
+  (invalid_mixed_quantifier
+    "?" @operator)
+]
 
 (version_number
   _ @string)
@@ -59,11 +74,19 @@
 
 [
   (reference_digits)
+  (reference_digit_fragment)
   "&"
   "&#"
   "&#x"
   ";"
 ] @character.special
+
+(character_reference
+  [
+    "#"
+    "#x"
+    "x"
+  ] @character.special)
 
 (entity_reference
   [
@@ -96,6 +119,13 @@
   "-->"
   "--"
 ] @comment
+
+(comment
+  [
+    "<"
+    "!"
+    "-"
+  ] @comment)
 
 [
   (processing_target
@@ -159,6 +189,7 @@
   "("
   ")"
   ","
+  "|"
 ] @punctuation.delimiter
 
 [
@@ -177,6 +208,7 @@
     [
       "<"
       "!"
+      ">"
     ] @punctuation.delimiter)
   (xml_declaration
     [
