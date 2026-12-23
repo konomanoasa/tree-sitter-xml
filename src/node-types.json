@@ -1146,6 +1146,10 @@
         {
           "type": "reserved_pi_target",
           "named": true
+        },
+        {
+          "type": "unexpected_end_tag",
+          "named": true
         }
       ]
     }

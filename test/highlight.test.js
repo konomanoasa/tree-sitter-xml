@@ -129,6 +129,18 @@ test("Unknown markup captures delimiters without highlighting fragments or input
   ]);
 });
 
+test("An unfinished markup opener colors the bracket but leaves the hyphen uncolored", () => {
+  assert.deepEqual(captures("<!-"), [
+    ["punctuation.delimiter", "<"],
+    ["punctuation.delimiter", "!"],
+  ]);
+  assert.deepEqual(captures("<!["), [
+    ["punctuation.delimiter", "<"],
+    ["punctuation.delimiter", "!"],
+    ["punctuation.delimiter", "["],
+  ]);
+});
+
 test("Unclosed CDATA keeps its opening punctuation and keyword", () => {
   assert.deepEqual(captures("<a><![CDATA[&amp;"), [
     ["tag.delimiter", "<"],
@@ -141,13 +153,17 @@ test("Unclosed CDATA keeps its opening punctuation and keyword", () => {
     ["punctuation.delimiter", "["],
   ]);
 });
-test("An entity declaration and its reference use different captures", () => {
+test("Entity names and parameter markers distinguish declarations from references", () => {
   assert.deepEqual(
-    captures('<!DOCTYPE a [<!ENTITY b "text">]><a>&b;</a>').filter(
-      ([, text]) => text === "b",
-    ),
+    captures(
+      '<!DOCTYPE a [<!ENTITY b "text"><!ENTITY % p "">%p;]><a>&b;</a>',
+    ).filter(([, text]) => ["b", "%", "p"].includes(text)),
     [
       ["constant", "b"],
+      ["punctuation.delimiter", "%"],
+      ["constant", "p"],
+      ["character.special", "%"],
+      ["character.special", "p"],
       ["character.special", "b"],
     ],
   );

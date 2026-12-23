@@ -51,6 +51,7 @@ check(Scanner *s, const char *input, enum Token expected, size_t end) {
     [START_CLOSE] = true,
     [MATCH] = true,
     [STRAY] = true,
+    [STRAY_PREFIX] = true,
     [INTERRUPTED] = true,
     [UNCLOSED] = true
   };
@@ -80,6 +81,15 @@ int main(void) {
   assert(attempted.index == 4 && attempted.end == 0);
   check(s, "</a>", INTERRUPTED, 0);
   check(s, "</a>", MATCH, 0);
+  assert(!s->used);
+  check(s, "<abc>", OPEN, 0);
+  check(s, "<b>", OPEN, 0);
+  check(s, "<x>", OPEN, 0);
+  check(s, "</a", STRAY_PREFIX, 0);
+  check(s, "</a>", STRAY, 0);
+  check(s, "</x>", MATCH, 0);
+  check(s, "</b>", MATCH, 0);
+  check(s, "</abc>", MATCH, 0);
   assert(!s->used);
   check(s, "<ab>", OPEN, 0);
   check(s, "<a\1b>", OPEN, 0);

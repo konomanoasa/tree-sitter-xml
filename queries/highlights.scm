@@ -244,6 +244,7 @@
     [
       "<"
       "!"
+      "%"
       ">"
     ] @punctuation.delimiter)
   (notation_decl

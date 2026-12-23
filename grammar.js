@@ -548,6 +548,7 @@ const problems = {
   bad_start: ["invalid_syntax", "invalid_name_start"],
   bad_prefix: ["invalid_syntax", "invalid_name_start"],
   split_start: ["invalid_syntax", "invalid_name_start"],
+  split_leading_colon: ["invalid_syntax", "invalid_name_start"],
   colon: ["invalid_syntax", "extra_colon"],
   split_colon: ["invalid_syntax", "extra_colon"],
   gap: ["invalid_syntax", "missing_attribute_separator"],
@@ -600,6 +601,11 @@ const problems = {
     "invalid_syntax",
     "unexpected_end_tag",
     ($) => seq($._stray, $.end_tag),
+  ],
+  stray_prefix: [
+    "incomplete_syntax",
+    "unexpected_end_tag",
+    ($) => seq($._stray_prefix, $.end_tag),
   ],
   duplicate: [
     "invalid_syntax",
@@ -697,19 +703,18 @@ function nameToken($, name) {
   return choice(name, alias($._damaged_name, name));
 }
 
+function splitNameIssue($, key, ...rest) {
+  return prec.right(
+    seq(issue($, key), $._damage, optional($._part_after_damage), ...rest),
+  );
+}
+
 function qualifiedName($) {
   return choice(
     field("local", $.local_name),
     seq(issue($, "bad_start"), repeat($._extra_name_part)),
-    prec.right(
-      seq(
-        issue($, "split_start"),
-        $._damage,
-        optional($._part_after_damage),
-        repeat($._extra_name_part),
-      ),
-    ),
-    seq($._split_name_part, optional($._local_part)),
+    splitNameIssue($, "split_leading_colon", repeat($._extra_name_part)),
+    seq($._split_initial_part, optional($._local_part)),
     seq(
       choice(field("prefix", $.prefix), issue($, "bad_prefix")),
       $._local_part,
@@ -890,27 +895,32 @@ function requiredAfterSpace(
   const reference = $[`_${kind}_reference_item`];
   return choice(
     seq($[`_${kind}_item_separator`], body),
-    kind === "unquoted" ? seq(reference, optional($._dtd_gap)) : reference,
+    part === "content_spec" || part === "external_id"
+      ? seq(reference, optional($._dtd_gap))
+      : reference,
     seq(optional($[`_${kind}_separator`]), missing($, part)),
   );
 }
 
 function attlistItem($, part, body) {
-  return choice(
-    seq($[`_${part}_separator`], body),
-    seq($._dtd_separator, illegalReference($), $._no_item_ahead),
-    seq(optional($._dtd_separator), missing($, part)),
-  );
-}
-
-function attlistSeparator(part) {
-  return ($) =>
-    seq(
-      $._dtd_separator,
-      optional(
-        seq(illegalReference($), $[`_${part}_ahead`], optional($._dtd_layout)),
+  const isName = part === "dtd_name";
+  const separator = isName ? $._unquoted_separator : $._dtd_separator;
+  const ahead = seq($[`_${part}_ahead`], optional($._dtd_layout));
+  const item = seq(ahead, body);
+  const afterReference = [item, $._no_item_ahead];
+  if (isName) {
+    afterReference.push(
+      seq(
+        repeat1(seq(ahead, ...stray($, "dtd_quote"))),
+        choice(item, seq($._no_item_ahead, optional($._adjacent_attdef))),
       ),
     );
+  }
+  return choice(
+    seq(separator, body),
+    seq(separator, illegalReference($), choice(...afterReference)),
+    seq(optional(separator), missing($, part)),
+  );
 }
 
 function literalAfterKeyword($, ...literal) {
@@ -1034,7 +1044,6 @@ export default grammar({
     [$._unquoted_item_separator, $._unquoted_reference_item],
     [$._doctype_name_item_separator, $._doctype_name_reference_item],
     [$._system_item_separator, $._system_reference_item],
-    [$._name_item_separator, $._name_reference_item],
     [$._quantifier, $._group_particle],
     [$._quantifier, $._group_references],
     [$.particle],
@@ -1046,6 +1055,7 @@ export default grammar({
     $._start_close,
     $._match,
     $._stray,
+    $._stray_prefix,
     $._unclosed,
     $._interrupted,
     $._no_root,
@@ -1065,6 +1075,7 @@ export default grammar({
     $._bad_start,
     $._bad_prefix,
     $._split_start,
+    $._split_leading_colon,
     $._prefix_colon,
     $._colon,
     $._split_colon,
@@ -1234,11 +1245,7 @@ export default grammar({
       ["dtd_text", "dtd_quote"],
       ["doctype_symbols", "dtd_quote"],
     ),
-    ...dtdItemRules("name", ["dtd_text"], ["dtd_symbols", "dtd_quote"]),
     ...dtdItemRules("system", [], [], "ndata_gap"),
-    _dtd_name_separator: attlistSeparator("dtd_name"),
-    _attribute_type_separator: attlistSeparator("attribute_type"),
-    _default_decl_separator: attlistSeparator("default_decl"),
     _dtd_char: ($) =>
       choice(
         $._dtd_symbol,
@@ -1426,7 +1433,7 @@ export default grammar({
             ),
           ),
           seq(
-            optional($._name_separator),
+            optional($._unquoted_separator),
             issue($, "no_name_before_model"),
             $._content_model,
           ),
@@ -1438,7 +1445,7 @@ export default grammar({
         $,
         "dtd_name",
         withSuffix($, field("name", $.tag_name), $._no_dtd_suffix),
-        "name",
+        "unquoted",
       ),
     _content_model: ($) => field("content", choice($.mixed, $.children)),
     children: ($) => seq(choice($.choice, $.sequence), optional($._quantifier)),
@@ -1526,11 +1533,13 @@ export default grammar({
         choice("|", issue($, "mixed_comma")),
         groupSlot($, $._mixed_items),
       ),
+    _attlist_name: ($) =>
+      attlistItem($, "dtd_name", withSuffix($, field("name", $.tag_name))),
     attlist_decl: ($) =>
       seq(
         $._markup_open,
         keyword($, "ATTLIST"),
-        attlistItem($, "dtd_name", withSuffix($, field("name", $.tag_name))),
+        $._attlist_name,
         optional($._attlist_stray),
         repeat(
           choice(
@@ -1550,24 +1559,22 @@ export default grammar({
         optional($._layout),
         closing($, ">", "markup_close"),
       ),
-    // Adjacent stray runs could leave a stale first run after edits.
+    _adjacent_attdef: ($) => seq($._attdef_start, $.attribute_definition),
     _attlist_stray: ($) => {
       const text = stray($, "attlist_text");
-      const definition = seq($._attdef_start, $.attribute_definition);
       return seq(
         ...text,
-        repeat(seq(definition, ...text)),
-        optional(definition),
+        repeat(seq($._adjacent_attdef, ...text)),
+        optional($._adjacent_attdef),
       );
     },
+    _attlist_type: ($) => attlistItem($, "attribute_type", $.attribute_type),
+    _attlist_default: ($) => attlistItem($, "default_decl", $.default_decl),
     attribute_definition: ($) =>
       seq(
         withSuffix($, field("name", $.attribute_name), $._no_dtd_suffix),
         choice(
-          seq(
-            attlistItem($, "attribute_type", $.attribute_type),
-            attlistItem($, "default_decl", $.default_decl),
-          ),
+          seq($._attlist_type, $._attlist_default),
           seq(
             $._dtd_separator,
             issue($, "no_type_before_default"),
@@ -1697,7 +1704,7 @@ export default grammar({
             issue($, "bad_notation"),
           ),
         ),
-        "name",
+        "unquoted",
       ),
     notation_decl: ($) =>
       seq(
@@ -1877,6 +1884,7 @@ export default grammar({
               $.character_reference,
               $.entity_reference,
               ...commonContent($),
+              issue($, "stray_prefix"),
               issue($, "close_in_text"),
               issue($, "cdata_prefix"),
               ...misplacedDoctype($),
@@ -1941,6 +1949,8 @@ export default grammar({
     _damaged_name: ($) => seq($._split_fragments, $.name_fragment),
     _split_name_part: ($) =>
       seq($._split_fragments, optional(alias($.name_part, $.name_fragment))),
+    _split_initial_part: ($) =>
+      choice($._split_name_part, splitNameIssue($, "split_start")),
     _part_after_damage: ($) =>
       choice($._split_name_part, alias($.name_part, $.name_fragment)),
     _extra_name_part: ($) =>
@@ -1949,26 +1959,22 @@ export default grammar({
           issue($, "colon"),
           optional(choice($.name_part, $._split_name_part)),
         ),
-        prec.right(
-          seq(
-            issue($, "split_colon"),
-            $._damage,
-            optional($._part_after_damage),
-          ),
-        ),
+        splitNameIssue($, "split_colon"),
       ),
     _local_part: ($) =>
       seq(
         alias($._prefix_colon, ":"),
         choice(
           field("local", $.local_name),
-          $._split_name_part,
+          seq($._damage, alias($.local_name, $.name_fragment)),
           seq(
-            $._damage,
-            choice($._part_after_damage, missing($, "local_name")),
+            optional($._damage),
+            choice(
+              $._split_initial_part,
+              issue($, "bad_start"),
+              missing($, "local_name"),
+            ),
           ),
-          issue($, "bad_start"),
-          missing($, "local_name"),
         ),
         repeat($._extra_name_part),
       ),

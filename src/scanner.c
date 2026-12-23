@@ -392,6 +392,7 @@ static bool item_ahead(TSLexer *l, int32_t c, enum Token item) {
   while (item == DTD_NAME_AHEAD && c == '#')
     c = skip_references(l, read_char(l));
   if (!name_char(c)) {
+    if (item == DTD_NAME_AHEAD) return quote(c);
     if (item == ATTRIBUTE_TYPE_AHEAD) return c == '(';
     return item == DEFAULT_DECL_AHEAD && (c == '#' || quote(c));
   }
@@ -536,24 +537,35 @@ static bool end_tag(Scanner *s, TSLexer *l, const bool *valid) {
   }
   if (!s->tags) return valid[STRAY] && emit(l, STRAY);
   size_t end = s->tags, start = previous(s, end), top = start;
+  size_t prefix = 0;
   while (end && (n != end - start || memcmp(name, s->names + start, n))) {
+    if (
+      growth == EXTENDABLE &&
+      !prefix &&
+      n < end - start &&
+      !memcmp(name, s->names + start, n - 1)
+    )
+      prefix = end;
     end = start;
     start = end ? previous(s, end) : 0;
   }
-  size_t length = s->tags - top;
   bool damaged = s->names[top] == DAMAGED_NAME;
   bool closable = growth == SPLITTABLE ||
-    (growth == EXTENDABLE &&
-      (damaged || (n < length && !memcmp(name, s->names + top, n - 1))));
-  enum Token token = end == s->tags ? MATCH
-    : end                           ? (closable ? UNCLOSED : INTERRUPTED)
-                                    : (damaged || closable ? MATCH : STRAY);
+    prefix == s->tags ||
+    (growth == EXTENDABLE && damaged);
+  if (!end && !damaged && !closable) {
+    enum Token token = prefix ? STRAY_PREFIX : STRAY;
+    return valid[token] && emit(l, token);
+  }
+  enum Token token = !end || end == s->tags ? MATCH
+    : closable                              ? UNCLOSED
+                                            : INTERRUPTED;
   if (!valid[token]) return false;
-  if (token == STRAY) return emit(l, token);
   size_t parent = top ? previous(s, top) : 0;
   if (
     growth && end && end < top && (closable || s->names[parent] == DAMAGED_NAME)
   ) {
+    size_t length = s->tags - top;
     memmove(s->names + parent, s->names + top, length);
     s->used = s->tags = (uint16_t)(parent + length);
   } else pop(s);
@@ -651,8 +663,10 @@ static bool simple_name(TSLexer *l, int32_t c, const bool *valid) {
 static bool local_name(TSLexer *l, int32_t first, const bool *valid) {
   int32_t c = take_run(l, continuation);
   bool prefix = c == ':';
-  if (split_name(l, &c))
-    return emit(l, first == ':' ? SPLIT_START : SPLIT_NAME);
+  if (split_name(l, &c)) {
+    if (first == ':') return emit(l, SPLIT_LEADING_COLON);
+    return emit(l, initial(first) ? SPLIT_NAME : SPLIT_START);
+  }
   if (initial(first))
     return emit(l, valid[PREFIX] && prefix ? PREFIX : LOCAL_NAME);
   return emit(
@@ -1080,7 +1094,6 @@ static bool parameter_marker(TSLexer *l) {
   return c != ';' && emit(l, PARAMETER_MARKER);
 }
 
-// Regular expressions split a supplementary character at a buffer boundary.
 static bool
 scan_supplementary(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
   if (valid[SUPPLEMENTARY_HASH] && c == '#') {

@@ -174,6 +174,46 @@ test("Splitting and repairing a name invalidates tag matching and duplicate dete
   ]);
 });
 
+test("Splitting and rejoining an invalid name start updates its range", () => {
+  const start = (from, to) => [
+    "tag_name",
+    "invalid_syntax",
+    "invalid_name_start",
+    from,
+    to,
+  ];
+  const damage = (at) => [
+    "tag_name",
+    "invalid_syntax",
+    "invalid_character",
+    at,
+    at + 1,
+  ];
+  checkEdits("<-a/>", [
+    {
+      startIndex: 2,
+      remove: "",
+      insert: "\0",
+      issues: [start(1, 2), damage(2)],
+    },
+    { startIndex: 1, remove: "", insert: "x", issues: [damage(3)] },
+    {
+      startIndex: 1,
+      remove: "x",
+      insert: "p:",
+      issues: [start(3, 4), damage(4)],
+    },
+    {
+      startIndex: 3,
+      remove: "-\0",
+      insert: "\0-",
+      issues: [damage(3), start(4, 6)],
+    },
+    { startIndex: 3, remove: "\0", insert: "", issues: [start(3, 5)] },
+    { startIndex: 3, remove: "-", insert: "", issues: [] },
+  ]);
+});
+
 test("Editing the character after NUL moves the issue between a qualified name and its container", () => {
   for (const [source, name, container] of [
     ["<a:b:c/>", "tag_name", "empty_element_tag"],
@@ -388,6 +428,22 @@ test("Pairing a stray quote before the doctype name changes the name into quoted
     },
     { startIndex: 9, remove: "'", insert: " r><r/>", issues: [] },
   ]);
+});
+
+test("Editing quotes before a notation name keeps the system literal and the next declaration", () => {
+  const stray = (end) => [
+    ["notation_decl", "invalid_syntax", "unexpected_dtd_content", 24, end],
+  ];
+  const root = checkEdits(
+    "<!DOCTYPE r [<!NOTATION n SYSTEM 's'><!ELEMENT r EMPTY>]><r/>",
+    [
+      { startIndex: 24, remove: "", insert: '"', issues: stray(25) },
+      { startIndex: 25, remove: "", insert: 'v" ', issues: stray(27) },
+      { startIndex: 24, remove: '"v"', insert: "'v'", issues: stray(27) },
+      { startIndex: 24, remove: "'v' ", insert: "", issues: [] },
+    ],
+  );
+  assert.equal(root.childForFieldName("root")?.text, "<r/>");
 });
 
 test("Changing whitespace around a stray comma keeps it separate from the content model", () => {
@@ -1453,6 +1509,48 @@ test("Repairing a split version keyword restores the declaration item", () => {
       issues: [["version_info", "invalid_syntax", "invalid_character", 9, 10]],
     },
     { startIndex: 9, remove: "\0", insert: "", issues: [] },
+  ]);
+});
+
+test("An unmatched end name can still grow into an ancestor name at EOF", () => {
+  const unfinished = (outcome, end) => [
+    ["element", outcome, "unexpected_end_tag", 8, end],
+    ["end_tag", "incomplete_syntax", "missing_tag_close", end, end],
+    ["element", "incomplete_syntax", "missing_end_tag", end, end],
+    ["element", "incomplete_syntax", "missing_end_tag", end, end],
+  ];
+  checkEdits("<abc><x></abc>", [
+    {
+      startIndex: 11,
+      remove: "bc>",
+      insert: "",
+      issues: unfinished("incomplete_syntax", 11),
+    },
+    {
+      startIndex: 1,
+      remove: "a",
+      insert: "A",
+      issues: unfinished("invalid_syntax", 11),
+    },
+    {
+      startIndex: 1,
+      remove: "A",
+      insert: "a",
+      issues: unfinished("incomplete_syntax", 11),
+    },
+    {
+      startIndex: 11,
+      remove: "",
+      insert: " ",
+      issues: unfinished("invalid_syntax", 12),
+    },
+    {
+      startIndex: 11,
+      remove: " ",
+      insert: "bc>",
+      issues: [["element", "invalid_syntax", "missing_end_tag", 8, 8]],
+    },
+    { startIndex: 8, remove: "", insert: "</x>", issues: [] },
   ]);
 });
 

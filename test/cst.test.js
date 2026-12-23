@@ -648,6 +648,43 @@ test("Damaged extra name parts stay inside both tag names and a namespace declar
   );
 });
 
+test("Split qualified names diagnose only the start of each component", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  const root = parser.parse(
+    "<1b\0c:y p:.\ud800d='v' xmlns:\0-abc='u' a\0-b='w'></x:-\0a>",
+  ).rootNode;
+  assert.equal(root.hasError, false, root.toString());
+  assert.deepEqual(issueDetails(root), [
+    ["tag_name", "invalid_name_start", "1b"],
+    ["tag_name", "invalid_character", "\0"],
+    ["attribute_name", "invalid_name_start", "."],
+    ["attribute_name", "invalid_encoding", "\ud800"],
+    ["attribute_name", "invalid_character", "\0"],
+    ["attribute_name", "invalid_name_start", "-abc"],
+    ["attribute_name", "invalid_character", "\0"],
+    ["tag_name", "invalid_name_start", "-"],
+    ["tag_name", "invalid_character", "\0"],
+  ]);
+  assert.deepEqual(
+    root
+      .descendantsOfType(["tag_name", "attribute_name"])
+      .map((name) => [
+        name.parent?.type,
+        name.childForFieldName("prefix")?.text,
+        name.childForFieldName("local")?.text,
+        name.descendantsOfType("name_fragment").map((part) => part.text),
+      ]),
+    [
+      ["start_tag", undefined, "y", ["c"]],
+      ["attribute", "p", undefined, ["d"]],
+      ["namespace_declaration", "xmlns", undefined, []],
+      ["attribute", undefined, undefined, ["a", "-b"]],
+      ["end_tag", "x", undefined, ["a"]],
+    ],
+  );
+});
+
 test("A leading colon before damaged input stays in the name-start issue instead of a fragment", () => {
   const parser = new Parser();
   parser.setLanguage(xml);
@@ -902,6 +939,30 @@ test("Extra DTD text stops at whitespace, invalid input and the next declaration
   );
 });
 
+test("Extra text after an entity value is invalid at EOF even before the quote closes", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const extra of ["'x", "'x'"]) {
+    const root = parser.parse(`<!DOCTYPE r [<!ENTITY e 'v' ${extra}`).rootNode;
+    assert.equal(root.hasError, false, root.toString());
+    const entity = root.descendantsOfType("entity_decl")[0];
+    assert.equal(entity.descendantsOfType("entity_value")[0].text, "'v'");
+    assert.deepEqual(
+      entity
+        .childrenForFieldName("issue")
+        .map((node) => [
+          node.firstNamedChild?.type,
+          node.firstNamedChild?.firstNamedChild?.type,
+          node.text,
+        ]),
+      [
+        ["invalid_syntax", "unexpected_dtd_content", extra],
+        ["incomplete_syntax", "missing_markup_close", ""],
+      ],
+    );
+  }
+});
+
 test("Quoted text before the doctype name keeps input issues inside the quotes", () => {
   const parser = new Parser();
   parser.setLanguage(xml);
@@ -921,6 +982,49 @@ test("Quoted text before the doctype name keeps input issues inside the quotes",
     doctype.descendantsOfType("literal_text").map((node) => node.text),
     ["a", "[b]", "c", "s"],
   );
+});
+
+test("Quoted text before a DTD declaration name leaves the name, body and following declarations intact", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  const root = parser.parse(
+    "<!DOCTYPE r [<!NOTATION 'v' n SYSTEM 's'>" +
+      '<!ELEMENT "x\0y" r EMPTY>' +
+      "<!ATTLIST 'two words' r a ID #IMPLIED>" +
+      "<!ENTITY 'value'>]><r/>",
+  ).rootNode;
+  assert.equal(root.hasError, false, root.toString());
+  assert.deepEqual(issueDetails(root), [
+    ["notation_decl", "unexpected_dtd_content", "'v'"],
+    ["element_decl", "unexpected_dtd_content", '"x\0y"'],
+    ["unexpected_dtd_content", "invalid_character", "\0"],
+    ["attlist_decl", "unexpected_dtd_content", "'two words'"],
+    ["entity_decl", "missing_dtd_name", ""],
+  ]);
+  const subset = root.descendantsOfType("internal_subset")[0];
+  assert.deepEqual(
+    subset.namedChildren.map((node) => [
+      node.type,
+      node.childForFieldName("name")?.text,
+    ]),
+    [
+      ["notation_decl", "n"],
+      ["element_decl", "r"],
+      ["attlist_decl", "r"],
+      ["entity_decl", undefined],
+    ],
+  );
+  assert.deepEqual(
+    subset
+      .descendantsOfType([
+        "external_id",
+        "attribute_definition",
+        "entity_value",
+      ])
+      .map((node) => node.text),
+    ["SYSTEM 's'", "a ID #IMPLIED", "'value'"],
+  );
+  assert.equal(root.childForFieldName("root")?.text, "<r/>");
 });
 
 function elementDeclarations(root) {
@@ -1156,6 +1260,18 @@ test("White space after a parameter reference removes only the missing separator
       before: "<!ATTLIST %p;",
       after: "n a ID #IMPLIED>",
       items: ["n", "aID#IMPLIED"],
+    },
+    {
+      before: "<!ATTLIST %p;",
+      after: "'two words'n a ID #IMPLIED>",
+      items: ["n", "aID#IMPLIED"],
+      other: [["attlist_decl", "unexpected_dtd_content", "'two words'"]],
+    },
+    {
+      before: "<!ATTLIST %p;",
+      after: "'two words'a ID #IMPLIED>",
+      items: ["aID#IMPLIED"],
+      other: [["attlist_decl", "unexpected_dtd_content", "'two words'"]],
     },
     {
       before: "<!ATTLIST r a ID %p;",
@@ -1916,22 +2032,45 @@ test("Split XML declaration names match a keyword, its prefix or no known item",
   }
 });
 
-test("An equals sign can follow stray symbols at EOF unless a closing delimiter has started", () => {
+test("Whitespace, stray symbols and declaration boundaries determine where an equals sign is missing", () => {
   const parser = new Parser();
   parser.setLanguage(xml);
-  for (const [source, outcome] of [
-    ["<?xml version@", "incomplete_syntax"],
-    ["<?xml version? ", "incomplete_syntax"],
-    ["<?xml version?", "invalid_syntax"],
-    ["<?xml version@?\0", "invalid_syntax"],
-    ["<?xml version@ x", "invalid_syntax"],
+  for (const { source, outcome, position } of [
+    {
+      source: "<?xml version encoding='x'?>",
+      outcome: "invalid_syntax",
+      position: 13,
+    },
+    { source: "<?xml version ?>", outcome: "invalid_syntax", position: 14 },
+    {
+      source: "<?xml version  '1.0'?>",
+      outcome: "invalid_syntax",
+      position: 15,
+    },
+    { source: "<?xml version ", outcome: "incomplete_syntax", position: 14 },
+    {
+      source: "<?xml version='1.0' encoding standalone='yes'?>",
+      outcome: "invalid_syntax",
+      position: 28,
+    },
+    {
+      source: "<?xml version='1.0' encoding ?>",
+      outcome: "invalid_syntax",
+      position: 29,
+    },
+    { source: "<?xml version@", outcome: "incomplete_syntax", position: 13 },
+    { source: "<?xml version? ", outcome: "incomplete_syntax", position: 13 },
+    { source: "<?xml version?", outcome: "invalid_syntax", position: 13 },
+    { source: "<?xml version@?\0", outcome: "invalid_syntax", position: 13 },
+    { source: "<?xml version@ x", outcome: "invalid_syntax", position: 13 },
   ]) {
     const root = parser.parse(source).rootNode;
     assert.equal(root.hasError, false, source);
-    const [missing] = root.descendantsOfType("missing_declaration_equals");
     assert.deepEqual(
-      [missing.parent?.type, missing.startIndex],
-      [outcome, 13],
+      root
+        .descendantsOfType("missing_declaration_equals")
+        .map((node) => [node.parent?.type, node.startIndex, node.endIndex]),
+      [[outcome, position, position]],
       source,
     );
   }
