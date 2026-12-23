@@ -1,5 +1,5 @@
 NAME := tree-sitter-xml
-VERSION := 0.3.0
+VERSION := 0.4.0
 DESCRIPTION := Tree-sitter grammar for XML.
 HOMEPAGE_URL := https://github.com/konomanoasa/tree-sitter-xml
 
