@@ -1129,14 +1129,93 @@ test("Edits after parameter references keep the roles of the other attribute lis
       insert: " %p;",
       issues: [
         parameterReferenceIssue("attribute_definition", 27, 30),
-        issue("attribute_type", "invalid_dtd_keyword", 31, 32),
-        issue("attribute_definition", "unexpected_dtd_content", 32, 33),
-        issue("default_decl", "invalid_dtd_keyword", 33, 34),
+        issue("default_decl", "invalid_dtd_keyword", 31, 32),
+        issue("attlist_decl", "unexpected_dtd_content", 32, 33),
+        issue("attribute_type", "invalid_dtd_keyword", 35, 36),
         parameterReferenceIssue("attribute_definition", 37, 40),
-        issue("attribute_definition", "missing_dtd_separator", 40, 40),
         parameterReferenceIssue("attlist_decl", 44, 47),
       ],
     },
+  ]);
+});
+
+test("Editing the type of the next attribute moves a missing value behind the last stray word", () => {
+  const value = "missing_default_value";
+  const stray = "unexpected_dtd_content";
+  const invalid = "invalid_syntax";
+  const list = ["attlist_decl", invalid, stray, 41, 42];
+  const word = ["default_decl", invalid, stray, 40, 41];
+  checkEdits("<!DOCTYPE r [<!ATTLIST r a CDATA #FIXED x@b IM 'v'>]><r/>", [
+    {
+      startIndex: 45,
+      remove: "M",
+      insert: "D",
+      issues: [word, ["default_decl", invalid, value, 41, 41], list],
+    },
+    {
+      startIndex: 45,
+      remove: "D",
+      insert: "M",
+      issues: [
+        ["default_decl", invalid, stray, 40, 43],
+        ["default_decl", invalid, stray, 44, 46],
+      ],
+    },
+    {
+      startIndex: 41,
+      remove: "@",
+      insert: " ",
+      issues: [
+        word,
+        ["default_decl", invalid, stray, 42, 43],
+        ["default_decl", invalid, stray, 44, 46],
+      ],
+    },
+    {
+      startIndex: 45,
+      remove: "M",
+      insert: "D",
+      issues: [word, ["default_decl", invalid, value, 41, 41]],
+    },
+  ]);
+});
+
+test("Items missing between a trailing colon and NUL stay in place after an edit of the next attribute", () => {
+  const invalid = "invalid_syntax";
+  checkEdits("<!DOCTYPE r [<!ATTLIST r a::\0 b ID#>]><r/>", [
+    {
+      startIndex: 34,
+      remove: "#",
+      insert: "@",
+      issues: [
+        ["attribute_name", invalid, "missing_local_name", 27, 27],
+        ["attribute_name", invalid, "extra_colon", 27, 28],
+        ["attribute_definition", invalid, "missing_attribute_type", 28, 28],
+        ["attribute_definition", invalid, "missing_default_decl", 28, 28],
+        ["attlist_decl", invalid, "invalid_character", 28, 29],
+        ["attribute_definition", invalid, "unexpected_dtd_content", 34, 35],
+        ["attribute_definition", invalid, "missing_default_decl", 35, 35],
+      ],
+    },
+  ]);
+});
+
+test("Stray text after quoted text in an attribute list survives an edit behind it", () => {
+  const issues = [
+    parameterReferenceIssue("attlist_decl", 23, 26),
+    ["attlist_decl", "invalid_syntax", "unexpected_dtd_content", 26, 29],
+  ];
+  checkEdits("<!DOCTYPE r [<!ATTLIST %p;'v'e#IMPLIED>]><r/>", [
+    {
+      startIndex: 38,
+      remove: "",
+      insert: " ",
+      issues: [
+        ...issues,
+        ["attlist_decl", "invalid_syntax", "unexpected_dtd_content", 29, 38],
+      ],
+    },
+    { startIndex: 30, remove: "", insert: " ID ", issues },
   ]);
 });
 
@@ -2346,4 +2425,39 @@ test("Closing and repairing a partial DTD group changes missing items at the sam
     },
     { startIndex: 36, remove: "", insert: "*>]><r/>", issues: [] },
   ]);
+});
+
+test("A parse resumed after any cancellation gives the tree of an uninterrupted parse", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { prefix, unit, suffix } of [
+    { prefix: "<r>", unit: "a\0", suffix: "</r>" },
+    { prefix: "<r><![CDATA[", unit: "a\0", suffix: "]]></r>" },
+    { prefix: "<?p ", unit: "a\0", suffix: "?><r/>" },
+    { prefix: "<r a='", unit: "a\0", suffix: "'/>" },
+    { prefix: "<!DOCTYPE r [", unit: "<!ELEMENT a ANY>\0", suffix: "]><r/>" },
+    { prefix: "<!DOCTYPE r [<!ENTITY e '", unit: "a\0", suffix: "'>]><r/>" },
+  ]) {
+    for (let units = 20; units < 30; units++) {
+      for (let comments = 0; comments < 10; comments++) {
+        const source =
+          prefix + unit.repeat(units) + suffix + "<!---->".repeat(comments);
+        let calls = 0;
+        const progressCallback = () => ++calls === 0;
+        const expected = parser
+          .parse(source, null, { progressCallback })
+          .rootNode.toString();
+        const steps = calls;
+        for (let stop = 1; stop <= steps; stop++) {
+          calls = -stop;
+          assert.equal(parser.parse(source, null, { progressCallback }), null);
+          assert.equal(
+            parser.parse(source).rootNode.toString(),
+            expected,
+            `${JSON.stringify(source)} cancelled at ${stop}`,
+          );
+        }
+      }
+    }
+  }
 });

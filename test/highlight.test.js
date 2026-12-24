@@ -183,6 +183,21 @@ test("Malformed entity names keep their declaration and reference captures", () 
   );
 });
 
+test("Fragments of a malformed entity name keep its capture without the damage between them", () => {
+  assert.deepEqual(
+    captures("<!DOCTYPE r [<!ENTITY 1\0a ''>%2\0b;]><r>&3\0c;</r>").filter(
+      ([, text]) => /^[1-3a-c\0]+$/.test(text),
+    ),
+    [
+      ["constant", "1"],
+      ["constant", "a"],
+      ["character.special", "2"],
+      ["character.special", "b"],
+      ["character.special", "3"],
+      ["character.special", "c"],
+    ],
+  );
+});
 test("the CLI validates capture names and renders tag delimiters while leaving body text uncolored", () => {
   using runner = createTreeSitter();
   const captures = join(runner.directory, "captures.txt");

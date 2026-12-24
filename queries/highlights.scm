@@ -97,7 +97,12 @@
     (syntax_issue
       (invalid_syntax
         (invalid_entity_name
-          (entity_name) @character.special)))
+          [
+            (entity_name
+              !issue) @character.special
+            (entity_name
+              (name_fragment) @character.special)
+          ])))
   ])
 
 (parameter_entity_reference
@@ -110,7 +115,12 @@
     (syntax_issue
       (invalid_syntax
         (invalid_entity_name
-          (entity_name) @character.special)))
+          [
+            (entity_name
+              !issue) @character.special
+            (entity_name
+              (name_fragment) @character.special)
+          ])))
   ])
 
 [
@@ -166,7 +176,12 @@
     (syntax_issue
       (invalid_syntax
         (invalid_entity_name
-          (entity_name) @constant)))
+          [
+            (entity_name
+              !issue) @constant
+            (entity_name
+              (name_fragment) @constant)
+          ])))
   ])
 
 [

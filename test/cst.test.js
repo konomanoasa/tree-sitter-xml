@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import xml from "@konomanoasa/tree-sitter-xml";
@@ -685,6 +685,118 @@ test("Split qualified names diagnose only the start of each component", () => {
   );
 });
 
+test("Input damage between a question mark and new markup does not start instruction data", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { source, instruction, expected } of [
+    {
+      source: "<?p?\0<r/>",
+      instruction: "<?p?\0",
+      expected: [
+        ["processing_instruction", "invalid_character", "\0"],
+        ["processing_instruction", "missing_pi_close", ""],
+      ],
+    },
+    {
+      source: "<?p\0?\0<r/>",
+      instruction: "<?p\0?\0",
+      expected: [
+        ["processing_instruction", "invalid_character", "\0"],
+        ["processing_instruction", "invalid_character", "\0"],
+        ["processing_instruction", "missing_pi_close", ""],
+      ],
+    },
+    {
+      source: "<?p?\0x<r/>?><r/>",
+      instruction: "<?p?\0x<r/>?>",
+      expected: [
+        ["processing_instruction", "missing_pi_separator", ""],
+        ["processing_instruction", "invalid_character", "\0"],
+      ],
+    },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, root.toString());
+    const [node] = root.descendantsOfType("processing_instruction");
+    assert.equal(node.text, instruction, source);
+    assert.equal(root.childForFieldName("root")?.text, "<r/>", source);
+    assert.deepEqual(issueDetails(root), expected, source);
+  }
+});
+
+test("Input damage inside an entity, notation or target name does not hide its illegal start or colon", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { source, owner, reason, type, name } of [
+    {
+      source: "<r>&-\0a;</r>",
+      owner: "entity_reference",
+      reason: "invalid_entity_name",
+      type: "entity_name",
+      name: ["-", "\0", "a"],
+    },
+    {
+      source: "<r a='&a\0b\0:c;'/>",
+      owner: "entity_reference",
+      reason: "invalid_entity_name",
+      type: "entity_name",
+      name: ["a", "\0", "b", "\0", ":c"],
+    },
+    {
+      source: "<!DOCTYPE r [%1\0a;]><r/>",
+      owner: "parameter_entity_reference",
+      reason: "invalid_entity_name",
+      type: "entity_name",
+      name: ["1", "\0", "a"],
+    },
+    {
+      source: "<!DOCTYPE r [<!ENTITY a:b\0c 'v'>]><r/>",
+      owner: "entity_decl",
+      reason: "invalid_entity_name",
+      type: "entity_name",
+      name: ["a:b", "\0", "c"],
+    },
+    {
+      source: "<!DOCTYPE r [<!NOTATION .\0a SYSTEM 's'>]><r/>",
+      owner: "notation_decl",
+      reason: "invalid_notation_name",
+      type: "notation_name",
+      name: [".", "\0", "a"],
+    },
+    {
+      source: "<?a\0:b?><r/>",
+      owner: "processing_instruction",
+      reason: "invalid_pi_target",
+      type: "processing_target",
+      name: ["a", "\0", ":b"],
+    },
+    {
+      source: "<r/><?x\0ml?>",
+      owner: "processing_instruction",
+      reason: null,
+      type: "processing_target",
+      name: ["x", "\0", "ml"],
+    },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, root.toString());
+    const [node] = root.descendantsOfType(type);
+    assert.deepEqual(
+      node.children.map((child) => child.text),
+      name,
+      source,
+    );
+    const damage = name
+      .filter((text) => text === "\0")
+      .map((text) => [type, "invalid_character", text]);
+    assert.deepEqual(
+      issueDetails(root),
+      reason ? [[owner, reason, name.join("")], ...damage] : damage,
+      source,
+    );
+  }
+});
+
 test("A leading colon before damaged input stays in the name-start issue instead of a fragment", () => {
   const parser = new Parser();
   parser.setLanguage(xml);
@@ -1096,7 +1208,7 @@ test("Quoted text in a split ELEMENT declaration leaves the following declaratio
   assert.equal(root.childForFieldName("root")?.text, "<e/>");
 });
 
-test("Two hashes separated by NUL remain distinct keyword fragments in mixed content", () => {
+test("A second hash behind NUL stays outside the keyword at the head of mixed content", () => {
   const parser = new Parser();
   parser.setLanguage(xml);
   const root = parser.parse(
@@ -1106,15 +1218,14 @@ test("Two hashes separated by NUL remain distinct keyword fragments in mixed con
   assert.deepEqual(issueDetails(root), [
     ["mixed", "invalid_dtd_keyword", "#"],
     ["mixed", "invalid_character", "\0"],
-    ["mixed", "missing_group_separator", ""],
-    ["mixed", "invalid_dtd_keyword", "#"],
+    ["mixed", "unexpected_dtd_content", "#"],
   ]);
   const mixed = root.descendantsOfType("mixed")[0];
   assert.deepEqual(
     mixed
       .descendantsOfType(["keyword_fragment", "tag_name"])
       .map((n) => n.text),
-    ["#", "#", "a"],
+    ["#", "a"],
   );
 });
 
@@ -1204,6 +1315,163 @@ test("Forbidden NDATA owns clause issues while its reference and notation name k
     ["\0", "\ud800", "#", "%z"],
   );
   assert.equal(ndata.descendantsOfType("notation_name")[0].text, "n\0m");
+});
+
+test("An unfinished NDATA keyword is incomplete only where the clause is allowed", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { declaration, outcome } of [
+    { declaration: "<!ENTITY e SYSTEM 's' ND", outcome: "incomplete_syntax" },
+    { declaration: "<!ENTITY % e SYSTEM 's' ND", outcome: "invalid_syntax" },
+    { declaration: "<!ENTITY % e SYSTEM 's' N\0", outcome: "invalid_syntax" },
+    { declaration: "<!ENTITY % e 'v'NDAT", outcome: "invalid_syntax" },
+  ]) {
+    const root = parser.parse(`<!DOCTYPE r [${declaration}`).rootNode;
+    assert.equal(root.hasError, false, root.toString());
+    const [keyword] = root.descendantsOfType("invalid_dtd_keyword");
+    assert.equal(keyword.parent?.type, outcome, declaration);
+    assert.equal(
+      keyword.parent?.parent?.parent?.type,
+      "entity_decl",
+      declaration,
+    );
+  }
+});
+
+test("An unquoted system identifier continues behind input damage until space, a quote or the end of the declaration", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { source, value, expected } of [
+    {
+      source: "<!DOCTYPE r [<!ENTITY e SYSTEM a\0Nb>]><r/>",
+      value: ["a", "\0", "Nb"],
+      expected: [],
+    },
+    {
+      source: "<!DOCTYPE r [<!ENTITY e SYSTEM a\0NDATA n>]><r/>",
+      value: ["a", "\0", "NDATA"],
+      expected: [["entity_decl", "unexpected_dtd_content", "n"]],
+    },
+    {
+      source: "<!DOCTYPE r [<!ENTITY e SYSTEM a\0 NDATA n>]><r/>",
+      value: ["a", "\0"],
+      expected: [],
+    },
+    {
+      source: "<!DOCTYPE r SYSTEM a\0%b\0><r/>",
+      value: ["a", "\0", "%b", "\0"],
+      expected: [],
+    },
+    {
+      source: "<!DOCTYPE r [<!ENTITY e SYSTEM %p;N\0N>]><r/>",
+      value: ["N", "\0", "N"],
+      expected: [["external_id", "parameter_reference_in_declaration", "%p;"]],
+    },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, root.toString());
+    const [literal] = root.descendantsOfType("unquoted_system_literal");
+    assert.deepEqual(
+      literal.children.map((node) => node.text),
+      value,
+      source,
+    );
+    assert.deepEqual(
+      issueDetails(root).filter(
+        ([, reason]) =>
+          !["unquoted_system_literal", "invalid_character"].includes(reason),
+      ),
+      expected,
+      source,
+    );
+  }
+});
+
+test("A number sign inside a content model starts a keyword only at the head of mixed content or before name characters", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { model, expected } of [
+    { model: "(#)", expected: [["mixed", "invalid_dtd_keyword", "#"]] },
+    {
+      model: "(#PCDATA*)",
+      expected: [["mixed", "unexpected_dtd_content", "*"]],
+    },
+    {
+      model: "%p; # ANY",
+      expected: [
+        ["element_decl", "parameter_reference_in_declaration", "%p;"],
+        ["element_decl", "unexpected_dtd_content", "#"],
+      ],
+    },
+    {
+      model: "(a,#(b))",
+      expected: [["sequence", "unexpected_dtd_content", "#"]],
+    },
+    {
+      model: "(a # b)",
+      expected: [
+        ["sequence", "unexpected_dtd_content", "#"],
+        ["sequence", "missing_group_separator", ""],
+      ],
+    },
+    {
+      model: "(#PCDATA|#)*",
+      expected: [
+        ["mixed", "unexpected_dtd_content", "#"],
+        ["mixed", "missing_group_item", ""],
+      ],
+    },
+    { model: "(a,#b)", expected: [["sequence", "invalid_dtd_keyword", "#b"]] },
+    {
+      model: "(a,#\0b)",
+      expected: [
+        ["sequence", "invalid_dtd_keyword", "#\0b"],
+        ["invalid_dtd_keyword", "invalid_character", "\0"],
+      ],
+    },
+  ]) {
+    const root = parser.parse(
+      `<!DOCTYPE r [<!ELEMENT e ${model}>]><r/>`,
+    ).rootNode;
+    assert.equal(root.hasError, false, root.toString());
+    assert.deepEqual(issueDetails(root), expected, model);
+  }
+});
+
+test("A number sign in stray text attached to an element name starts a keyword only before name characters, even behind input damage", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { suffix, expected } of [
+    {
+      suffix: "@b#\0PCDATA",
+      expected: [
+        ["element_decl", "unexpected_dtd_content", "@b"],
+        ["element_decl", "missing_dtd_separator", ""],
+        ["element_decl", "misplaced_pcdata", "#\0PCDATA"],
+        ["misplaced_pcdata", "invalid_character", "\0"],
+      ],
+    },
+    {
+      suffix: "@b#\0(a)",
+      expected: [
+        ["element_decl", "unexpected_dtd_content", "@b#"],
+        ["element_decl", "invalid_character", "\0"],
+      ],
+    },
+    {
+      suffix: "@b#\ud800(a)",
+      expected: [
+        ["element_decl", "unexpected_dtd_content", "@b#"],
+        ["element_decl", "invalid_encoding", "\ud800"],
+      ],
+    },
+  ]) {
+    const root = parser.parse(
+      `<!DOCTYPE r [<!ELEMENT e${suffix}>]><r/>`,
+    ).rootNode;
+    assert.equal(root.hasError, false, root.toString());
+    assert.deepEqual(issueDetails(root), expected, JSON.stringify(suffix));
+  }
 });
 
 test("Punctuation and parameter references before a notation list preserve the list and default", () => {
@@ -1663,6 +1931,197 @@ test("Incomplete DTD keywords retain every fragment and stop before the value", 
   }
 });
 
+test("An attribute definition with missing items leaves the next definition or the default whole", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  const type = "missing_attribute_type";
+  const list = "missing_notation_list";
+  const defaultDecl = "missing_default_decl";
+  const value = "missing_default_value";
+  for (const { body, items, missing } of [
+    {
+      body: "a CDATA b ID 'v'",
+      items: ["a", "CDATA", "b", "ID", "'v'"],
+      missing: [[defaultDecl, 7]],
+    },
+    {
+      body: "a CDATA ( b @ ID 'v'",
+      items: ["a", "CDATA", "b", "ID", "'v'"],
+      missing: [[defaultDecl, 7]],
+    },
+    {
+      body: "a (x|y)~b ID #IMPLIED",
+      items: ["a", "(x|y)", "b", "ID", "#IMPLIED"],
+      missing: [[defaultDecl, 7]],
+    },
+    {
+      body: "a CDATA b (x|y) 'x'",
+      items: ["a", "CDATA", "b", "(x|y)", "'x'"],
+      missing: [[defaultDecl, 7]],
+    },
+    {
+      body: "a CDATA x b ID 'v'",
+      items: ["a", "CDATA", "x", "b", "ID", "'v'"],
+      missing: [],
+    },
+    {
+      body: "a b ID 'v'",
+      items: ["a", "b", "ID", "'v'"],
+      missing: [
+        [type, 1],
+        [defaultDecl, 1],
+      ],
+    },
+    {
+      body: "a::~ b ID 'v'",
+      items: ["a::", "b", "ID", "'v'"],
+      missing: [
+        [type, 3],
+        [defaultDecl, 3],
+      ],
+    },
+    {
+      body: "a %p; b ID 'v'",
+      items: ["a", "b", "ID", "'v'"],
+      missing: [[defaultDecl, 5]],
+    },
+    {
+      body: "a CDATA #FIXED b ID #IMPLIED",
+      items: ["a", "CDATA", "#FIXED", "b", "ID", "#IMPLIED"],
+      missing: [[value, 14]],
+    },
+    {
+      body: "a CDATA #FIXED x@b ID 'v'",
+      items: ["a", "CDATA", "#FIXED x", "b", "ID", "'v'"],
+      missing: [[value, 16]],
+    },
+    {
+      body: "a CDATA #FIXED #x b ID 'v'",
+      items: ["a", "CDATA", "#FIXED #x", "b", "ID", "'v'"],
+      missing: [[value, 17]],
+    },
+    {
+      body: "a NOTATION b ID #IMPLIED",
+      items: ["a", "NOTATION", "b", "ID", "#IMPLIED"],
+      missing: [
+        [list, 10],
+        [defaultDecl, 10],
+      ],
+    },
+    {
+      body: "a NOTATION # b ID 'v'",
+      items: ["a", "NOTATION", "#", "b", "ID", "'v'"],
+      missing: [[list, 10]],
+    },
+    {
+      body: "a NOTATION'v'",
+      items: ["a", "NOTATION", "'v'"],
+      missing: [[list, 10]],
+    },
+    {
+      body: "a NOTATION x#IMPLIED",
+      items: ["a", "NOTATION x", "#IMPLIED"],
+      missing: [[list, 12]],
+    },
+    {
+      body: "a NOTATION #IMPLIED %p;",
+      items: ["a", "NOTATION", "#IMPLIED"],
+      missing: [[list, 10]],
+    },
+    {
+      body: "a NOTATION #IMPLIED @ (n) #REQUIRED",
+      items: ["a", "NOTATION #IMPLIED @ (n)", "#REQUIRED"],
+      missing: [],
+    },
+    {
+      body: "a CDATA 'v' @b @ ID 'w'",
+      items: ["a", "CDATA", "'v'", "b", "ID", "'w'"],
+      missing: [],
+    },
+  ]) {
+    const prefix = "<!DOCTYPE r [<!ATTLIST r ";
+    const source = `${prefix}${body.replace("~", "\0")}>]><r/>`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, body);
+    assert.deepEqual(
+      root
+        .descendantsOfType(["attribute_name", "attribute_type", "default_decl"])
+        .map((node) => node.text),
+      items,
+      body,
+    );
+    assert.deepEqual(
+      root
+        .descendantsOfType([type, list, defaultDecl, value])
+        .map((node) => [node.type, node.startIndex - prefix.length]),
+      missing,
+      body,
+    );
+  }
+});
+
+test("A list after a malformed attribute type is kept whether or not space precedes it or a parenthesis closes it", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { list, names, expected } of [
+    { list: "(n|m) 'n'>", names: ["n", "m"], expected: [] },
+    {
+      list: "(n>",
+      names: ["n"],
+      expected: [
+        ["attribute_type", "missing_group_close"],
+        ["attribute_definition", "missing_default_decl"],
+      ],
+    },
+    {
+      list: "(>",
+      names: [],
+      expected: [
+        ["attribute_type", "missing_group_item"],
+        ["attribute_type", "missing_group_close"],
+        ["attribute_definition", "missing_default_decl"],
+      ],
+    },
+    {
+      list: "(",
+      names: [],
+      expected: [
+        ["attribute_type", "missing_group_item"],
+        ["attribute_type", "missing_group_close"],
+        ["attribute_definition", "missing_default_decl"],
+        ["attlist_decl", "missing_markup_close"],
+      ],
+    },
+  ]) {
+    for (const space of ["", " ", "\n "]) {
+      const source = `<!DOCTYPE r [<!ATTLIST r a NOTATIO${space}${list}`;
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, root.toString());
+      const [type] = root.descendantsOfType("attribute_type");
+      assert.deepEqual(
+        type.descendantsOfType("notation_name").map((node) => node.text),
+        names,
+        source,
+      );
+      const [declaration] = root.descendantsOfType("attlist_decl");
+      assert.deepEqual(
+        issueDetails(declaration).map(([owner, reason]) => [owner, reason]),
+        [
+          ["attribute_type", "invalid_dtd_keyword"],
+          ...(space ? [] : [["attribute_type", "missing_dtd_separator"]]),
+          ...expected,
+        ],
+        source,
+      );
+      assert.deepEqual(
+        declaration.descendantsOfType("incomplete_syntax").length,
+        list.endsWith(">") ? 0 : expected.length,
+        source,
+      );
+    }
+  }
+});
+
 test("A split DTD word ends at a separator and prefers the longest matching keyword", () => {
   const parser = new Parser();
   parser.setLanguage(xml);
@@ -1778,6 +2237,516 @@ test("A split DTD word ends at a separator and prefers the longest matching keyw
     const root = parser.parse(source).rootNode;
     assert.equal(root.hasError, false, source + root.toString());
     assert.deepEqual(issueDetails(root), expected, source);
+  }
+});
+
+test("A wrong word divided by input damage is the same declaration item as in one piece", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { declaration, item, word, issues } of [
+    {
+      declaration: "<!ENTITY %p;S~a>",
+      item: "entity_name",
+      word: "S~a",
+      issues: [["entity_decl", "missing_entity_definition"]],
+    },
+    {
+      declaration: "<!NOTATION %p; SYSTEM~a>",
+      item: "notation_name",
+      word: "SYSTEM~a",
+      issues: [["notation_decl", "missing_external_id"]],
+    },
+    {
+      declaration: "<!ELEMENT %p; EMPTY~a>",
+      item: "tag_name",
+      word: "EMPTY~a",
+      issues: [["element_decl", "missing_content_spec"]],
+    },
+    {
+      declaration: "<!ATTLIST e a@I~D #IMPLIED>",
+      item: "attribute_type",
+      word: "I~D",
+      issues: [["attribute_definition", "unexpected_dtd_content"]],
+    },
+  ]) {
+    for (const damage of ["", "\0", "\udc00"]) {
+      const source = `<!DOCTYPE r [${declaration.replace("~", damage)}]><r/>`;
+      const spelling = word.replace("~", damage);
+      const message = JSON.stringify(source);
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, message);
+      assert.ok(
+        root.descendantsOfType(item).some((node) => node.text === spelling),
+        message,
+      );
+      assert.deepEqual(
+        issueDetails(root)
+          .map(([owner, reason]) => [owner, reason])
+          .filter(
+            ([, reason]) =>
+              ![
+                "invalid_character",
+                "invalid_encoding",
+                "parameter_reference_in_declaration",
+              ].includes(reason ?? ""),
+          ),
+        issues,
+        message,
+      );
+    }
+  }
+});
+
+test("Stray symbols and references behind a wrong keyword leave its literal, list or notation name in place", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { declaration, operands, expected } of [
+    {
+      declaration: "<!ENTITY e SYS @ 's'>",
+      operands: [["system_literal", "'s'"]],
+      expected: [
+        ["external_id", "invalid_dtd_keyword", "SYS"],
+        ["external_id", "unexpected_dtd_content", "@"],
+      ],
+    },
+    {
+      declaration: "<!ENTITY e PUB'p'%p;'s'>",
+      operands: [
+        ["pubid_literal", "'p'"],
+        ["system_literal", "'s'"],
+      ],
+      expected: [
+        ["external_id", "invalid_dtd_keyword", "PUB"],
+        ["external_id", "missing_dtd_separator", ""],
+        ["external_id", "missing_dtd_separator", ""],
+        ["external_id", "parameter_reference_in_declaration", "%p;"],
+      ],
+    },
+    {
+      declaration: "<!ENTITY e SYSTEM 's' NDA # n>",
+      operands: [["notation_name", "n"]],
+      expected: [
+        ["entity_decl", "invalid_dtd_keyword", "NDA"],
+        ["entity_decl", "unexpected_dtd_content", "#"],
+      ],
+    },
+    {
+      declaration: "<!NOTATION n PUBLIC 'p' @ 's'>",
+      operands: [
+        ["pubid_literal", "'p'"],
+        ["system_literal", "'s'"],
+      ],
+      expected: [["external_id", "unexpected_dtd_content", "@"]],
+    },
+    {
+      declaration: "<!ATTLIST r a NOT @ (n) #IMPLIED>",
+      operands: [
+        ["notation_name", "n"],
+        ["default_decl", "#IMPLIED"],
+      ],
+      expected: [
+        ["attribute_type", "invalid_dtd_keyword", "NOT"],
+        ["attribute_type", "unexpected_dtd_content", "@"],
+      ],
+    },
+    {
+      declaration: "<!ATTLIST r a CDATA fixed %p; 'v'>",
+      operands: [["attribute_value", "'v'"]],
+      expected: [
+        ["default_decl", "invalid_dtd_keyword", "fixed"],
+        ["default_decl", "parameter_reference_in_declaration", "%p;"],
+      ],
+    },
+    {
+      declaration: "<!ATTLIST r a NOT #(n) #IMPLIED>",
+      operands: [
+        ["notation_name", "n"],
+        ["default_decl", "#IMPLIED"],
+      ],
+      expected: [
+        ["attribute_type", "invalid_dtd_keyword", "NOT"],
+        ["attribute_type", "unexpected_dtd_content", "#"],
+      ],
+    },
+    {
+      declaration: "<!ATTLIST r a CDATA #FI #'v'>",
+      operands: [["attribute_value", "'v'"]],
+      expected: [
+        ["default_decl", "invalid_dtd_keyword", "#FI"],
+        ["default_decl", "unexpected_dtd_content", "#"],
+      ],
+    },
+    {
+      declaration: "<!NOTATION n PUB @>",
+      operands: [],
+      expected: [
+        ["external_id", "invalid_dtd_keyword", "PUB"],
+        ["notation_decl", "unexpected_dtd_content", "@"],
+      ],
+    },
+  ]) {
+    const root = parser.parse(`<!DOCTYPE r [${declaration}]><r/>`).rootNode;
+    assert.equal(root.hasError, false, declaration + root.toString());
+    for (const [type, text] of operands) {
+      assert.ok(
+        root.descendantsOfType(type).some((node) => node.text === text),
+        `${declaration}: ${type}`,
+      );
+    }
+    assert.deepEqual(issueDetails(root), expected, declaration);
+  }
+});
+
+test("A word that is no keyword introduces a public identifier only before two literals", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  const one = ["system_literal"];
+  const two = ["pubid_literal", "system_literal"];
+  for (const { declaration, word, types } of [
+    { declaration: "<!DOCTYPE r public 'v'>", word: "public", types: one },
+    { declaration: "<!DOCTYPE r public 'v' 's'>", word: "public", types: two },
+    { declaration: "<!DOCTYPE r PUBLICx 's'>", word: "PUBLICx", types: one },
+    { declaration: "<!DOCTYPE r x 'v' @ 's'>", word: "x", types: two },
+    { declaration: "<!DOCTYPE r SYS~x 's'>", word: "SYS\0x", types: one },
+    { declaration: "<!DOCTYPE r SYS~x 'v''s'>", word: "SYS\0x", types: two },
+  ]) {
+    const source = `${declaration.replaceAll("~", "\0")}<r/>`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, declaration);
+    assert.deepEqual(
+      root
+        .descendantsOfType(["pubid_literal", "system_literal"])
+        .map((node) => node.type),
+      types,
+      declaration,
+    );
+    assert.deepEqual(
+      issueDetails(root).filter(
+        ([, reason]) => reason === "invalid_dtd_keyword",
+      ),
+      [["external_id", "invalid_dtd_keyword", word]],
+      declaration,
+    );
+  }
+});
+
+test("The words behind a parameter reference decide whether it precedes the name, whatever stray text is between them", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { declaration, items } of [
+    { declaration: "<!ELEMENT %p; ANY @x>", items: ["ANY"] },
+    { declaration: "<!ELEMENT %p; ANY @ x>", items: ["ANY"] },
+    { declaration: "<!ELEMENT %p; ANY 'v' x>", items: ["ANY"] },
+    {
+      declaration: "<!ELEMENT %p; EMPTY 'v' (a)>",
+      items: ["tag_name", "children"],
+    },
+    { declaration: "<!ELEMENT %p; e 'v' @ ANY>", items: ["tag_name", "ANY"] },
+    { declaration: "<!ELEMENT %p; \"'v' ANY>", items: ["ANY"] },
+    { declaration: "<!ELEMENT %p; \"'v' e ANY>", items: ["tag_name", "ANY"] },
+    {
+      declaration: "<!ENTITY %p; e @ 'v'>",
+      items: ["entity_name", "entity_value"],
+    },
+    {
+      declaration: "<!ENTITY %p; SYS @ 's'>",
+      items: ["entity_name", "entity_value"],
+    },
+    { declaration: "<!ENTITY %p; @ SYSTEM 's'>", items: ["external_id"] },
+    { declaration: "<!NOTATION %p; n 's'>", items: ["notation_name"] },
+    { declaration: "<!NOTATION %p; n %p; 's'>", items: ["notation_name"] },
+    { declaration: "<!NOTATION %p; SYS @ 's'>", items: ["external_id"] },
+    {
+      declaration: "<!NOTATION %p; SYSTEM @ SYSTEM 's'>",
+      items: ["notation_name", "external_id"],
+    },
+    { declaration: "<!DOCTYPE %p; SYS @ 's'>", items: ["tag_name"] },
+    { declaration: "<!DOCTYPE %p; @ SYSTEM 's'>", items: ["external_id"] },
+  ]) {
+    const source = declaration.startsWith("<!DOCTYPE")
+      ? `${declaration}<r/>`
+      : `<!DOCTYPE r [${declaration}]><r/>`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const [reason] = root.descendantsOfType(
+      "parameter_reference_in_declaration",
+    );
+    assert.deepEqual(
+      reason.parent?.parent?.parent?.children
+        .filter((node) => node.startIndex > reason.startIndex)
+        .map((node) => node.type)
+        .filter((type) => !["syntax_issue", ">"].includes(type)),
+      items,
+      source,
+    );
+  }
+});
+
+test("A parameter reference stands for a literal unless the text behind it is that literal, with or without space", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { declaration, literals, missing = [] } of [
+    {
+      declaration: "<!ENTITY e SYSTEM %p;%p;@NDATA>",
+      literals: [["unquoted_system_literal", "@NDATA"]],
+    },
+    { declaration: "<!ENTITY e SYSTEM %p; NDATA'v'NDATA>", literals: [] },
+    {
+      declaration: "<!ENTITY e PUBLIC %p; ['v'>",
+      literals: [],
+      missing: ["missing_system_literal"],
+    },
+    {
+      declaration: "<!ENTITY e PUBLIC %p; 'v'>",
+      literals: [["system_literal", "'v'"]],
+    },
+    {
+      declaration: "<!ENTITY e PUBLIC %p;'v'@NDATA>",
+      literals: [
+        ["pubid_literal", "'v'"],
+        ["unquoted_system_literal", "@NDATA"],
+      ],
+    },
+    {
+      declaration: "<!ENTITY e PUBLIC %p; 'v' @NDATA>",
+      literals: [
+        ["pubid_literal", "'v'"],
+        ["unquoted_system_literal", "@NDATA"],
+      ],
+    },
+    { declaration: "<!NOTATION n PUBLIC %p; [ 'p'>", literals: [] },
+    {
+      declaration: "<!ATTLIST r a CDATA #FIXED %p; 'v'b CDATA #IMPLIED>",
+      literals: [["attribute_value", "'v'"]],
+    },
+    {
+      declaration: "<!ATTLIST r a CDATA #FIXED %p; 'v' b CDATA #IMPLIED>",
+      literals: [["attribute_value", "'v'"]],
+    },
+  ]) {
+    const root = parser.parse(`<!DOCTYPE r [${declaration}]><r/>`).rootNode;
+    assert.equal(root.hasError, false, declaration);
+    assert.deepEqual(
+      root
+        .descendantsOfType([
+          "pubid_literal",
+          "system_literal",
+          "unquoted_system_literal",
+          "attribute_value",
+        ])
+        .map((node) => [node.type, node.text]),
+      literals,
+      declaration,
+    );
+    assert.deepEqual(
+      issueDetails(root)
+        .map(([, reason]) => reason)
+        .filter((reason) => /^missing_(?!dtd_separator)/.test(reason ?? "")),
+      missing,
+      declaration,
+    );
+  }
+});
+
+test("A missing separator at the end of input is incomplete while more text can give the parameter reference before it another role", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  const prefix = "<!DOCTYPE r [";
+  for (const { declaration, separators, text, remaining } of [
+    {
+      declaration: "<!ELEMENT %p;EMPTY",
+      separators: [["incomplete_syntax", 13]],
+      text: " ANY>",
+      remaining: [],
+    },
+    {
+      declaration: "<!ELEMENT %p;EMP ",
+      separators: [["incomplete_syntax", 13]],
+      text: "ANY>",
+      remaining: [],
+    },
+    {
+      declaration: "<!ELEMENT%p;%q;",
+      separators: [
+        ["invalid_syntax", 9],
+        ["incomplete_syntax", 12],
+      ],
+      text: "e ANY>",
+      remaining: [["invalid_syntax", 9]],
+    },
+    {
+      declaration: "<!ELEMENT %p;(a",
+      separators: [["invalid_syntax", 13]],
+      text: ")>",
+      remaining: [["invalid_syntax", 13]],
+    },
+    {
+      declaration: "<!NOTATION %p;SYSTEM%q;",
+      separators: [
+        ["incomplete_syntax", 14],
+        ["invalid_syntax", 20],
+      ],
+      text: " SYSTEM 's'>",
+      remaining: [["invalid_syntax", 20]],
+    },
+    {
+      declaration: "<!NOTATION %p;SYSTEM SYS'v'",
+      separators: [["invalid_syntax", 14]],
+      text: ">",
+      remaining: [["invalid_syntax", 14]],
+    },
+    {
+      declaration: "<!ENTITY e PUBLIC%p;'p'",
+      separators: [
+        ["invalid_syntax", 17],
+        ["incomplete_syntax", 20],
+      ],
+      text: " 's'>",
+      remaining: [["invalid_syntax", 17]],
+    },
+    {
+      declaration: "<!ATTLIST%p;a ID",
+      separators: [
+        ["invalid_syntax", 9],
+        ["incomplete_syntax", 12],
+      ],
+      text: "x ID 'v'>",
+      remaining: [["invalid_syntax", 9]],
+    },
+    {
+      declaration: "<!ATTLIST %p;@a%q;ID",
+      separators: [["invalid_syntax", 18]],
+      text: "x ID 'v'>",
+      remaining: [["invalid_syntax", 18]],
+    },
+    {
+      declaration: "<!ATTLIST r a%p;%q;",
+      separators: [
+        ["invalid_syntax", 13],
+        ["incomplete_syntax", 16],
+      ],
+      text: "ID 'v'>",
+      remaining: [["invalid_syntax", 13]],
+    },
+    {
+      declaration: "<!ATTLIST r a ID %p;b",
+      separators: [["invalid_syntax", 20]],
+      text: " ID 'v'>",
+      remaining: [["invalid_syntax", 20]],
+    },
+  ]) {
+    for (const { source, expected } of [
+      { source: declaration, expected: separators },
+      { source: declaration + text, expected: remaining },
+    ]) {
+      const root = parser.parse(prefix + source).rootNode;
+      assert.equal(root.hasError, false, source);
+      assert.deepEqual(
+        root
+          .descendantsOfType("missing_dtd_separator")
+          .map((node) => [node.parent?.type, node.startIndex - prefix.length]),
+        expected,
+        source,
+      );
+    }
+  }
+});
+
+test("An unfinished keyword at the end of input settles the items before it like the whole keyword", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { items, keyword, rest, names } of [
+    {
+      items: "<!ELEMENT %p; ANY ",
+      keyword: "EMP",
+      rest: "TY>",
+      names: ["ANY"],
+    },
+    {
+      items: "<!NOTATION %p; SYSTEM ",
+      keyword: "PUB",
+      rest: "LIC 'p'>",
+      names: ["SYSTEM"],
+    },
+    {
+      items: "<!DOCTYPE %p; PUBLIC ",
+      keyword: "SYS",
+      rest: "TEM 's'>",
+      names: ["PUBLIC"],
+    },
+    {
+      items: "<!ATTLIST r a ID b ",
+      keyword: "I",
+      rest: "D 'v'>",
+      names: ["r", "a", "b"],
+    },
+    {
+      items: "<!ATTLIST r a b%p;",
+      keyword: "C",
+      rest: "DATA 'v'>",
+      names: ["r", "a", "b"],
+    },
+    {
+      items: "<!ATTLIST %p; a %q; ",
+      keyword: "NM",
+      rest: "TOKEN 'v'>",
+      names: ["a"],
+    },
+  ]) {
+    const prefix = items.startsWith("<!DOCTYPE") ? "" : "<!DOCTYPE r [";
+    for (const { source, unfinished } of [
+      { source: items + keyword, unfinished: [keyword] },
+      { source: items + keyword + rest, unfinished: [] },
+    ]) {
+      const root = parser.parse(prefix + source).rootNode;
+      assert.equal(root.hasError, false, source);
+      assert.deepEqual(
+        root
+          .descendantsOfType(["tag_name", "notation_name", "attribute_name"])
+          .filter((node) => node.startIndex > prefix.length)
+          .map((node) => node.text),
+        names,
+        source,
+      );
+      assert.deepEqual(
+        root
+          .descendantsOfType("invalid_dtd_keyword")
+          .map((node) => [node.parent?.type, node.text]),
+        unfinished.map((text) => ["incomplete_syntax", text]),
+        source,
+      );
+    }
+  }
+});
+
+test("A divided keyword behind a parameter reference stays as unfinished at the end of input as the whole keyword", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { source, expected } of [
+    {
+      source: "<!DOCTYPE r [<!ELEMENT %p;E\0MP ",
+      expected: [
+        ["missing_dtd_separator", "incomplete_syntax", 26],
+        ["invalid_dtd_keyword", "incomplete_syntax", 26],
+      ],
+    },
+    {
+      source: "<!DOCTYPE %p;P\0UBLIC%",
+      expected: [
+        ["missing_dtd_separator", "incomplete_syntax", 13],
+        ["missing_dtd_separator", "incomplete_syntax", 20],
+      ],
+    },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.deepEqual(
+      root
+        .descendantsOfType(["missing_dtd_separator", "invalid_dtd_keyword"])
+        .map((node) => [node.type, node.parent?.type, node.startIndex]),
+      expected,
+      source,
+    );
   }
 });
 
@@ -1986,6 +2955,129 @@ test("XML declaration issues stop before the next item or terminator", () => {
     assert.equal(root.hasError, false, root.toString());
     assert.deepEqual(issueDetails(root), expected, source);
     assert.equal(root.childForFieldName("root")?.text, "<r/>");
+  }
+});
+
+test("A name behind stray declaration text is an item only as a keyword or with an equals sign", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  const stray = ["xml_declaration", "unexpected_declaration_content", "@"];
+  for (const { source, expected } of [
+    { source: "<?xml @version = '1.0'?><r/>", expected: [stray] },
+    { source: "<?xml@version='1.0'?><r/>", expected: [stray] },
+    {
+      source: "<?xml @ver\0sion='1.0'?><r/>",
+      expected: [stray, ["version_info", "invalid_character", "\0"]],
+    },
+    {
+      source: "<?xml @encoding='x'?><r/>",
+      expected: [stray, ["xml_declaration", "missing_version", ""]],
+    },
+    {
+      source: "<?xml @x ='y' version='1.0'?><r/>",
+      expected: [
+        stray,
+        ["xml_declaration", "unknown_declaration_item", "x ='y'"],
+      ],
+    },
+    {
+      source: "<?xml version='1.0' @x\0y@\0='z'?><r/>",
+      expected: [
+        stray,
+        ["xml_declaration", "unknown_declaration_item", "x\0y@\0='z'"],
+        ["unknown_declaration_item", "invalid_character", "\0"],
+        ["unknown_declaration_item", "unexpected_declaration_content", "@"],
+        ["unknown_declaration_item", "invalid_character", "\0"],
+      ],
+    },
+    {
+      source: "<?xml version='1.0' @x@y z='1'?><r/>",
+      expected: [
+        ["xml_declaration", "unexpected_declaration_content", "@x@y"],
+        ["xml_declaration", "unknown_declaration_item", "z='1'"],
+      ],
+    },
+    {
+      source: "<?xml 1version='1.0'?><r/>",
+      expected: [
+        ["xml_declaration", "unexpected_declaration_content", "1version='1.0'"],
+        ["xml_declaration", "missing_version", ""],
+      ],
+    },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, root.toString());
+    assert.deepEqual(issueDetails(root), expected, source);
+    assert.equal(root.childForFieldName("root")?.text, "<r/>", source);
+  }
+});
+
+test("An open declaration value stops before a split closing delimiter", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { source, value, expected } of [
+    {
+      source: "<?xml version='1.0?\0><r/>",
+      value: ["version_number", "1.0"],
+      expected: [
+        ["version_info", "missing_declaration_quote", ""],
+        ["xml_declaration", "invalid_character", "\0"],
+      ],
+    },
+    {
+      source: "<?xml version='1.0' x='a?\ud800><r/>",
+      value: ["declaration_fragment", "a"],
+      expected: [
+        ["xml_declaration", "unknown_declaration_item", "x='a"],
+        ["unknown_declaration_item", "missing_declaration_quote", ""],
+        ["xml_declaration", "invalid_encoding", "\ud800"],
+      ],
+    },
+    {
+      source: "<?xml version='1.0' encoding='x?\0y'?><r/>",
+      value: ["declaration_fragment", "x?"],
+      expected: [["encoding_decl", "invalid_character", "\0"]],
+    },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, root.toString());
+    assert.deepEqual(issueDetails(root), expected, source);
+    assert.equal(root.descendantsOfType(value[0])[0]?.text, value[1], source);
+    const tail = root.childForFieldName("root");
+    assert.equal(tail?.text, "<r/>", source);
+  }
+});
+
+test("Only an unknown item can still close its quote behind a question mark at EOF", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  for (const { source, outcome, position } of [
+    {
+      source: "<?xml version='1.0' x='a?",
+      outcome: "incomplete_syntax",
+      position: 24,
+    },
+    {
+      source: "<?xml version='1.0' x='?\0",
+      outcome: "incomplete_syntax",
+      position: 23,
+    },
+    {
+      source: "<?xml version='1.0' x='a?>",
+      outcome: "invalid_syntax",
+      position: 24,
+    },
+    { source: "<?xml version='1.0?", outcome: "invalid_syntax", position: 18 },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.deepEqual(
+      root
+        .descendantsOfType("missing_declaration_quote")
+        .map((node) => [node.parent?.type, node.startIndex, node.endIndex]),
+      [[outcome, position, position]],
+      source,
+    );
   }
 });
 
@@ -2438,6 +3530,67 @@ test("UTF-16 buffer boundaries preserve supplementary characters and their diagn
         text,
         source,
       );
+    }
+  }
+});
+
+test("Field lookups return a direct child, never an issue inside a lone child or a damaged name", () => {
+  const parser = new Parser();
+  parser.setLanguage(xml);
+  const metadata = JSON.parse(
+    readFileSync(new URL("../src/node-types.json", import.meta.url), "utf8"),
+  );
+  const fields = new Set(
+    metadata.flatMap(({ fields = {} }) => Object.keys(fields)),
+  );
+  for (const source of [
+    "<!--a--b--><r/>",
+    "<?XML ?><r/>",
+    "<!DOCTYPE r><!--a--b--><r/>",
+    "<r/><!--a--b-->",
+    "<r><a><b></a></r>",
+    "<r>&a</r>",
+    "<r>&#;</r>",
+    "<r><![CDATA[\0]]></r>",
+    "<r><!--a--b--></r>",
+    "<r><?XML?></r>",
+    "<r a='&;'/>",
+    "<r a='&#;'/>",
+    "<!DOCTYPE r [<!--a--b-->]><r/>",
+    "<!DOCTYPE r [<?XML?>]><r/>",
+    "<!DOCTYPE r [<!ELEMENT\0r EMPTY>]><r/>",
+    "<!DOCTYPE r [<!ATTLIST\0r>]><r/>",
+    "<!DOCTYPE r [<!ENTITY\0e 'v'>]><r/>",
+    "<!DOCTYPE r [<!NOTATION\0n SYSTEM 's'>]><r/>",
+    "<!DOCTYPE r [<!ENTITY e '&;'>]><r/>",
+    "<!DOCTYPE r [<!ENTITY e '&#;'>]><r/>",
+    "<!DOCTYPE r [<!NOTATION n SYSTEM\0's'>]><r/>",
+    "<!DOCTYPE r [<!NOTATION a\0b SYSTEM 's'>]><r/>",
+    "<!DOCTYPE r [<!ENTITY a\0b 'v'>]><r/>",
+    "<!DOCTYPE r [%a\0b;]><r/>",
+    "<!DOCTYPE r [<!ATTLIST r a (b\0c) #IMPLIED>]><r/>",
+    "<!DOCTYPE r [<!ATTLIST r a NOTATION (b\0c) #IMPLIED>]><r/>",
+    "<r>&a\0b;</r>",
+    "<?a\0b?><r/>",
+    "<!x\0y><r/>",
+    "<!\0",
+    "<r a=b\0c/>",
+    "<?xml version=1\0?><r/>",
+  ]) {
+    const nodes = [parser.parse(source).rootNode];
+    assert.equal(nodes[0].hasError, false, source);
+    for (const node of nodes) {
+      nodes.push(...node.children);
+      for (const field of fields) {
+        const direct = node.children.find(
+          (_, index) => node.fieldNameForChild(index) === field,
+        );
+        assert.equal(
+          node.childForFieldName(field)?.id,
+          direct?.id,
+          `${node.type}.${field} in ${JSON.stringify(source)}`,
+        );
+      }
     }
   }
 });
