@@ -1,26 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import xml from "@konomanoasa/tree-sitter-xml";
-import Parser from "tree-sitter";
-
-function snapshot(node) {
-  const result = [
-    node.type,
-    node.isNamed,
-    node.startIndex,
-    node.endIndex,
-    node.startPosition,
-    node.endPosition,
-  ];
-  if (!node.childCount) return [...result, node.text];
-  return [
-    ...result,
-    ...node.children.map((child, index) => [
-      node.fieldNameForChild(index),
-      snapshot(child),
-    ]),
-  ];
-}
+import { snapshot } from "./support/cst.js";
+import { createParser } from "./support/parser.js";
 
 function point(source, index) {
   const lines = source.slice(0, index).split("\n");
@@ -38,8 +19,7 @@ function parameterReferenceIssue(owner, start, end) {
 }
 
 function checkEdits(source, edits) {
-  const parser = new Parser();
-  parser.setLanguage(xml);
+  const parser = createParser();
   let tree = parser.parse(source);
   for (const { startIndex, remove, insert, issues } of edits) {
     const oldEndIndex = startIndex + remove.length;
@@ -2428,8 +2408,7 @@ test("Closing and repairing a partial DTD group changes missing items at the sam
 });
 
 test("A parse resumed after any cancellation gives the tree of an uninterrupted parse", () => {
-  const parser = new Parser();
-  parser.setLanguage(xml);
+  const parser = createParser();
   for (const { prefix, unit, suffix } of [
     { prefix: "<r>", unit: "a\0", suffix: "</r>" },
     { prefix: "<r><![CDATA[", unit: "a\0", suffix: "]]></r>" },

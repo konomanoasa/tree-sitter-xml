@@ -5,10 +5,10 @@ import { test } from "node:test";
 import xml from "@konomanoasa/tree-sitter-xml";
 import Parser from "tree-sitter";
 import { createTreeSitter, root } from "../scripts/tree-sitter.js";
+import { createParser } from "./support/parser.js";
 
 function captures(source) {
-  const parser = new Parser();
-  parser.setLanguage(xml);
+  const parser = createParser();
   const root = parser.parse(source).rootNode;
   assert.equal(root.hasError, false, root.toString());
   return new Parser.Query(xml, xml.HIGHLIGHTS_QUERY)
