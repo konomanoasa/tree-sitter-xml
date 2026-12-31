@@ -6,19 +6,22 @@
 #include <string.h>
 
 enum {
-  CAPACITY = TREE_SITTER_SERIALIZATION_BUFFER_SIZE - 14,
+  CAPACITY = TREE_SITTER_SERIALIZATION_BUFFER_SIZE - 16,
   DAMAGED_NAME = 1,
   END = 0x110000
 };
 
 typedef struct {
   uint32_t overflow, text_length;
-  uint16_t tags, used, open_item;
+  uint16_t tags, used;
+  uint8_t open_item;
+  bool subset;
   char names[CAPACITY];
 } Scanner;
 
 typedef char
   StateFits[sizeof(Scanner) <= TREE_SITTER_SERIALIZATION_BUFFER_SIZE ? 1 : -1];
+typedef char ItemFits[ERROR_SENTINEL <= UINT8_MAX ? 1 : -1];
 
 static void advance(TSLexer *l) {
   l->advance(l, false);
@@ -140,9 +143,10 @@ static int32_t skip(TSLexer *l, int32_t c, bool (*more)(int32_t)) {
   return c;
 }
 
-static uint32_t count(TSLexer *l, int32_t *c, bool (*more)(int32_t)) {
+static uint32_t word_length(TSLexer *l, int32_t *c) {
   uint32_t length = 0;
-  for (; more(*c); *c = read_char(l)) length++;
+  for (; name_char(*c) || input_problem(*c); *c = read_char(l))
+    length += name_char(*c);
   return length;
 }
 
@@ -152,8 +156,29 @@ measured(Scanner *s, TSLexer *l, uint32_t length, enum Token token) {
   return length && emit(l, token);
 }
 
+static bool measured_text(Scanner *s, TSLexer *l) {
+  do {
+    s->text_length--;
+    for (; s->text_length && xml_char(l->lookahead); s->text_length--)
+      advance(l);
+    l->mark_end(l);
+  } while (s->text_length && xml_char(read_char(l)));
+  return emit(l, MEASURED_TEXT);
+}
+
 static bool space(int32_t c) {
   return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+static bool stray_word(
+  Scanner *s,
+  TSLexer *l,
+  int32_t c,
+  ptrdiff_t read,
+  const bool *valid
+) {
+  return valid[STRAY_NAME_START] &&
+    measured(s, l, (uint32_t)read + word_length(l, &c), STRAY_NAME_START);
 }
 
 static bool markup_text(int32_t c) {
@@ -170,6 +195,10 @@ static bool unexpected_tag_char(int32_t c) {
 
 static bool quote(int32_t c) {
   return c == '\'' || c == '"';
+}
+
+static bool symbol_before_quote(int32_t c) {
+  return unexpected_assignment_char(c) && !quote(c);
 }
 
 static bool one_of(int32_t c, const char *characters) {
@@ -277,15 +306,15 @@ static const Part PARTS[] = {
   {NO_NAME_BEFORE_MODEL, "(", NULL, false},
   {NO_DOCTYPE_NAME, "<>[", "", true},
   {NO_DTD_NAME, "<>]", "", true},
-  {NO_CONTENT_SPEC, "<>]", "(#", true},
+  {NO_CONTENT_SPEC, "<>]", "(", true},
   {NO_ENTITY_DEFINITION, "<>]", "'\"", true},
   {NO_EXTERNAL_ID, "<>]", "", true},
-  {NO_ATTRIBUTE_TYPE, "<>]", "(#'\"", true},
+  {NO_ATTRIBUTE_TYPE, "<>]", "(", true},
   {NO_DEFAULT_DECL, "<>]", "#'\"", true},
   {NO_NOTATION_LIST, "<>]", "(", false},
   {NO_DEFAULT_VALUE, "<>]", "'\"", false},
-  {NO_PUBID_LITERAL, "<>][", "'\"", false},
-  {NO_SYSTEM_LITERAL, "<>][", NULL, false},
+  {NO_PUBID_LITERAL, "<>[]", "'\"", false},
+  {NO_SYSTEM_LITERAL, "<>[]", NULL, false},
   {NO_GROUP_ITEM, "<>])|", NULL, false},
   {NO_GROUP_CLOSE, "<>]", "", false},
   {NO_MARKUP_CLOSE, "<]", NULL, false},
@@ -293,59 +322,69 @@ static const Part PARTS[] = {
   {NO_DOCTYPE_CLOSE, "<", NULL, false},
 };
 
-// All states must look past the hash to invalidate preceding stray text.
+// Check allowed last so edits after '#' invalidate preceding text.
 static bool stray_hash(TSLexer *l, int32_t c, bool allowed) {
   return !name_char(c) && !split_name(l, &c) && allowed;
 }
 
-static bool missing_part(TSLexer *l, int32_t c, const bool *valid) {
-  if (name_char(c) || space(c)) return false;
-  for (size_t i = 0; i < sizeof PARTS / sizeof *PARTS; i++)
-    if (valid[PARTS[i].missing] && one_of(c, PARTS[i].before))
-      return emit(l, PARTS[i].missing);
+static bool stray_bracket(const Scanner *s, int32_t c) {
+  return c == (s->subset ? '[' : ']');
+}
+
+static bool missing_part(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
+  if (name_char(c) || space(c) || stray_bracket(s, c)) return false;
+  for (size_t i = 0; i < sizeof PARTS / sizeof *PARTS; i++) {
+    enum Token missing = PARTS[i].missing;
+    if (!valid[missing] || !one_of(c, PARTS[i].before)) continue;
+    if (missing == NO_SUBSET_CLOSE) s->subset = false;
+    return emit(l, missing);
+  }
   return false;
 }
 
 static bool dtd_item_start(TSLexer *l, int32_t c, const bool *valid) {
-  if (valid[NO_SYSTEM_LITERAL]) return markup_text(c);
+  if (valid[NO_SYSTEM_LITERAL]) return markup_text(c) && !one_of(c, "[]");
   for (size_t i = 0; i < sizeof PARTS / sizeof *PARTS; i++) {
     const char *starts = PARTS[i].starts;
     if (!starts || !valid[PARTS[i].missing]) continue;
     if (c == '%') return true;
     if (name_char(c)) return PARTS[i].name;
     return one_of(c, starts) &&
-      (c != '#' || !stray_hash(l, read_char(l), valid[NO_CONTENT_SPEC]));
+      (c != '#' || !stray_hash(l, read_char(l), false));
   }
-  return valid[NO_DOCTYPE_CLOSE] ? name_char(c)
-                                 : quote(c) && valid[STRAY_DTD_QUOTE];
+  return valid[NO_DOCTYPE_CLOSE] ? name_char(c) : c == '%';
 }
 
 static bool
 dtd_name_suffix(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
-  const char *stops = valid[NO_DOCTYPE_CLOSE] ? "[%"
+  bool element = valid[NO_CONTENT_SPEC], attribute = valid[NO_ATTRIBUTE_TYPE];
+  const char *stops = valid[NO_DOCTYPE_CLOSE] ? "[%'\""
     : valid[ATTDEF_GAP]                       ? "]%"
-    : valid[NO_ATTRIBUTE_TYPE]                ? "]%'\"(#"
-    : valid[NO_CONTENT_SPEC]                  ? "]%'\"("
+    : attribute                               ? "]%'\"(#"
+    : element                                 ? "]%'\"("
                                               : "]%'\"";
-  if (!markup_text(c) || name_char(c)) return false;
-  uint32_t length = 0;
-  if (valid[NO_CONTENT_SPEC]) {
-    for (; symbol(c, "]%'\"(#"); c = read_char(l)) length++;
-    const char *word = content_word(c), *start = word;
-    c = consume(l, c, &word, read_char);
-    if (!name_char(c)) return emit(l, NO_DTD_SUFFIX);
-    length += (uint32_t)(word - start);
-  }
-  while (markup_text(c) && !one_of(c, stops)) {
-    bool hash = c == '#' && valid[NO_CONTENT_SPEC];
-    c = read_char(l);
-    if (hash && !stray_hash(l, c, true)) break;
+  if (name_char(c)) return false;
+  uint32_t length = 0, word = 0;
+  bool in_word = false;
+  while (!in_word || !input_problem(c) || split_name(l, &c)) {
+    if (!markup_text(c) || one_of(c, stops)) break;
+    if (name_char(c) && !in_word) {
+      word = length;
+      const char *keyword = element ? content_word(c) : "", *start = keyword;
+      c = skip_damage(l, match_keyword(l, c, &keyword));
+      if (element && !name_char(c)) break;
+      length += (uint32_t)(keyword - start);
+    }
+    int32_t next = read_char(l);
+    if (c == '#' && element && !stray_hash(l, next, true)) {
+      if (!length) return emit(l, DTD_GAP);
+      break;
+    }
+    in_word = name_char(c) || (c == '#' && valid[ATTDEF_GAP]);
     length++;
+    c = next;
   }
-  if (valid[NO_ATTRIBUTE_TYPE]) {
-    c = skip(l, skip(l, c, name_char), space);
-    if (!name_char(c)) return emit(l, NO_DTD_SUFFIX);
-  }
+  if (attribute && word && !name_char(skip(l, c, space))) length = word;
   return measured(s, l, length, DTD_SUFFIX_START);
 }
 
@@ -353,10 +392,6 @@ static int32_t skip_stray(TSLexer *l, int32_t c, const char *stops) {
   while (space(c) || input_problem(c) || symbol(c, stops))
     c = c == '%' ? skip(l, read_char(l), name_char) : read_char(l);
   return c;
-}
-
-static int32_t skip_symbols(TSLexer *l, int32_t c) {
-  return skip_stray(l, c, "]'\"(");
 }
 
 static int32_t skip_references(TSLexer *l, int32_t c) {
@@ -393,7 +428,7 @@ static bool attribute_type(TSLexer *l, int32_t *c) {
 static bool attdef_start(TSLexer *l, int32_t *c) {
   if (!name_char(*c)) return one_of(*c, "(#%");
   if (attribute_type(l, c)) return true;
-  *c = skip_to_item(l, *c);
+  *c = skip_references(l, *c);
   return *c != '(' && !(name_char(*c) && attribute_type(l, c));
 }
 
@@ -417,14 +452,15 @@ add_word(TSLexer *l, int32_t *c, enum Words words, enum Token item, bool hash) {
 static enum Words
 add_symbol(int32_t c, enum Words words, enum Token item, int32_t end) {
   if (c == '(' && item == ELEMENT_NAME_AHEAD) return words ? FOUND : NOT_FOUND;
-  if (c == '(') return item == CONTENT_SPEC_AHEAD ? FOUND : NOT_FOUND;
+  if (c == '(' && item == CONTENT_SPEC_AHEAD) return FOUND;
   if ((c == '%' || quote(c)) && words == PARTIAL_KEYWORD) return FOUND;
   return quote(c) || c == end ? NOT_FOUND : words;
 }
 
-static bool words_ahead(TSLexer *l, int32_t *c, enum Token item) {
+static bool
+words_ahead(const Scanner *s, TSLexer *l, int32_t *c, enum Token item) {
   bool entity = item == ENTITY_NAME_AHEAD;
-  int32_t end = item == DOCTYPE_NAME_AHEAD ? '[' : ']', open[2], last = 0;
+  int32_t end = s->subset ? ']' : '[', open[2], last = 0;
   enum Words outside[2], words = NO_WORD;
   int depth = 0;
   while (*c != '<' && *c != '>' && *c != END) {
@@ -454,105 +490,132 @@ static bool words_ahead(TSLexer *l, int32_t *c, enum Token item) {
   return words == FOUND;
 }
 
-static bool system_id_ahead(TSLexer *l, int32_t *c) {
-  while (space(*c) || input_problem(*c) || *c == '%') {
-    bool reference = *c == '%';
-    *c = read_char(l);
-    if (reference) *c = skip(l, *c, name_char);
-    if (reference && *c == ';') *c = read_char(l);
-  }
+static bool no_ndata(TSLexer *l, int32_t *c) {
   const char *word = "NDATA";
-  if (*c != *word) return markup_text(*c) && !one_of(*c, "[]");
+  if (*c != *word) return true;
   for (; *c == *word || input_problem(*c); *c = read_char(l))
     if (*c == *word && !*++word) return false;
   return name_char(*c);
 }
 
-static enum Token literal_ahead(TSLexer *l, int32_t *c, enum Token item) {
-  static const char STOPS[] = "]'\"([";
-  *c = skip_stray(l, *c, STOPS);
-  if (!quote(*c)) return NO_ITEM_AHEAD;
-  if (item == LITERAL_AHEAD) return item;
-  int32_t delimiter = *c;
-  do *c = read_char(l);
-  while (*c != END && *c != delimiter);
-  *c = read_char(l);
-  if (item == PUBLIC_ID_AHEAD)
-    return system_id_ahead(l, c) ? item : NO_ITEM_AHEAD;
-  return quote(skip_stray(l, *c, STOPS)) ? item : LITERAL_AHEAD;
+static bool system_id_ahead(const Scanner *s, TSLexer *l, int32_t *c) {
+  while (space(*c) || input_problem(*c) || *c == '%' || stray_bracket(s, *c)) {
+    bool reference = *c == '%';
+    *c = read_char(l);
+    if (reference) *c = skip(l, *c, name_char);
+    if (reference && *c == ';') *c = read_char(l);
+  }
+  return markup_text(*c) && !one_of(*c, "[]") && no_ndata(l, c);
+}
+
+static bool notation_clause(TSLexer *l, int32_t *c) {
+  const char *word = "NDATA";
+  *c = skip_damage(l, match_keyword(l, *c, &word));
+  if (*word || name_char(*c)) {
+    *c = skip(l, *c, name_char);
+    return false;
+  }
+  *c = skip_stray(l, *c, "]'\"(");
+  return name_char(*c);
+}
+
+static bool literal_ahead(
+  const Scanner *s,
+  TSLexer *l,
+  int32_t *c,
+  enum Token item,
+  bool operand
+) {
+  const char *stops = s->subset ? "]'\"(" : "['\"(";
+  bool entity = s->subset && item == PUBLIC_ID_AHEAD;
+  *c = skip_stray(l, *c, stops);
+  while (!operand && (*c == '(' || name_char(*c))) {
+    if (*c == '(') *c = read_char(l);
+    else if (!entity) *c = skip(l, *c, name_char);
+    else if (notation_clause(l, c)) return false;
+    *c = skip_stray(l, *c, stops);
+  }
+  return quote(*c);
 }
 
 static bool attlist_item_ahead(TSLexer *l, int32_t *c, enum Token item) {
   if (item == ATTLIST_NAME_AHEAD) {
-    *c = skip_symbols(l, *c);
+    *c = skip_stray(l, *c, "]'\"");
     if (!name_char(*c)) return quote(*c);
     *c = skip_references(l, skip(l, *c, name_char));
     return name_char(*c) ? !attribute_type(l, c) : !one_of(*c, "(#'\"");
   }
+  if (item == DEFAULT_DECL_AHEAD) {
+    *c = skip_stray(l, *c, "]'\"#");
+    if (!name_char(*c)) return *c == '#' || quote(*c);
+    attribute_type(l, c);
+    *c = skip_to_item(l, *c);
+    return *c != END && !attdef_start(l, c);
+  }
   *c = skip_references(l, *c);
-  if (!name_char(*c))
-    return item == ATTRIBUTE_TYPE_AHEAD ? *c == '(' : *c == '#' || quote(*c);
+  if (!name_char(*c)) return *c == '(';
   bool type = attribute_type(l, c);
   *c = skip_to_item(l, *c);
-  if (item == ATTRIBUTE_TYPE_AHEAD) {
-    if (!name_char(*c)) return true;
-    if (attribute_type(l, c) && !type) return false;
-    *c = skip_to_item(l, *c);
-  } else if (*c == END) {
-    return false;
-  }
-  return !attdef_start(l, c);
+  bool reference = *c == '%';
+  if (reference) *c = skip_references(l, *c);
+  if (!name_char(*c)) return true;
+  if (attribute_type(l, c) && !type) return false;
+  *c = skip_to_item(l, *c);
+  return reference || !attdef_start(l, c);
 }
 
-static enum Token item_ahead(TSLexer *l, int32_t *c, enum Token item) {
-  bool found;
+static bool item_ahead(
+  const Scanner *s,
+  TSLexer *l,
+  int32_t *c,
+  enum Token item,
+  bool operand
+) {
   switch (item) {
     case LITERAL_PAIR_AHEAD:
     case LITERAL_AHEAD:
     case PUBLIC_ID_AHEAD:
-      return literal_ahead(l, c, item);
+      return literal_ahead(s, l, c, item, operand);
     case SYSTEM_ID_AHEAD:
-      found = system_id_ahead(l, c);
-      break;
+      return system_id_ahead(s, l, c);
     case ATTLIST_NAME_AHEAD:
     case ATTRIBUTE_TYPE_AHEAD:
     case DEFAULT_DECL_AHEAD:
-      found = attlist_item_ahead(l, c, item);
-      break;
+      return attlist_item_ahead(l, c, item);
     case ENTITY_DEFINITION_AHEAD:
-      *c = skip_symbols(l, *c);
-      found = quote(*c) || name_char(*c);
-      break;
+      *c = skip_stray(l, *c, "]'\"");
+      return quote(*c) || (name_char(*c) && no_ndata(l, c));
     case NOTATION_AHEAD:
-      *c = skip_symbols(l, *c);
-      found = name_char(*c);
-      break;
-    case OPERAND_LIST_AHEAD:
+      *c = skip_stray(l, *c, operand ? "](" : "]");
+      return name_char(*c);
     case LIST_AHEAD:
-      *c = skip_symbols(l, *c);
-      found = *c == '(';
-      break;
+      *c = skip_stray(l, *c, "]'\"(");
+      return *c == '(';
     case VALUE_AHEAD:
-      *c = skip_symbols(l, *c);
-      found = quote(*c);
-      break;
+      *c = skip_stray(l, *c, operand ? "]'\"(" : "]'\"");
+      return quote(*c);
     default:
-      found = words_ahead(l, c, item);
+      return words_ahead(s, l, c, item);
   }
-  return found ? item : NO_ITEM_AHEAD;
 }
 
 static bool decided_item(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
+  bool operand = valid[NO_OPERAND_AHEAD];
   enum Token item = LITERAL_PAIR_AHEAD;
   while (!valid[item]) item++;
-  enum Token ahead = item_ahead(l, &c, item);
-  if (
-    c == END &&
-    item != OPERAND_LIST_AHEAD &&
-    (ahead == NO_ITEM_AHEAD || item == ELEMENT_NAME_AHEAD)
-  )
-    s->open_item = item;
-  return emit(l, ahead);
+  bool found = item_ahead(s, l, &c, item, operand);
+  if (found && (item == LITERAL_PAIR_AHEAD || item == PUBLIC_ID_AHEAD)) {
+    int32_t delimiter = c;
+    do c = read_char(l);
+    while (c != END && c != delimiter);
+    c = read_char(l);
+    if (item == PUBLIC_ID_AHEAD) found = system_id_ahead(s, l, &c);
+    else if (!literal_ahead(s, l, &c, item, operand)) item = LITERAL_AHEAD;
+  }
+  if (operand) return emit(l, found ? item : NO_OPERAND_AHEAD);
+  if (c == END && (!found || item == ELEMENT_NAME_AHEAD))
+    s->open_item = (uint8_t)item;
+  return emit(l, found ? item : NO_ITEM_AHEAD);
 }
 
 static bool default_ahead(TSLexer *l, int32_t c) {
@@ -587,7 +650,8 @@ static enum Token attdef_item(const bool *valid) {
 
 static bool continues_name(int32_t c, const bool *valid) {
   if (!valid[NO_ATTRIBUTE_TYPE] || space(c)) return false;
-  return name_char(c) || valid[input_problem(c) ? NAME_PART : DTD_SUFFIX_START];
+  return valid[input_problem(c) ? NAME_PART : DTD_SUFFIX_START] ||
+    ((c == '#' || quote(c)) && valid[NO_TYPE_BEFORE_DEFAULT]);
 }
 
 static bool at_attdef_item(int32_t c, const bool *valid) {
@@ -951,13 +1015,17 @@ static bool before_version(TSLexer *l, int32_t c) {
   return !word_ends(l, c, &word);
 }
 
-static int32_t before_equals(TSLexer *l, int32_t c) {
+static int32_t before_value_part(TSLexer *l, int32_t c) {
+  int32_t delimiter = 0;
   bool question = false;
   for (
     ; space(c) || input_problem(c) || unexpected_assignment_char(c);
     c = read_char(l)
-  )
+  ) {
+    if (!delimiter && quote(c)) delimiter = c;
     if (!input_problem(c)) question = c == '?';
+  }
+  if (c != '=' && delimiter) return delimiter;
   return c == END && question ? '?' : c;
 }
 
@@ -972,7 +1040,10 @@ static bool declaration_name(TSLexer *l, int32_t c, const bool *valid) {
   if (split_name(l, &c))
     return !(rest && word_ends(l, c, &rest)) && emit(l, SPLIT_NAME);
   if (rest) return *rest && emit(l, c == END ? k->partial : k->invalid);
-  return emit(l, before_equals(l, c) == '=' ? DECL_UNKNOWN : DECL_UNKNOWN_BARE);
+  return emit(
+    l,
+    before_value_part(l, c) == '=' ? DECL_UNKNOWN : DECL_UNKNOWN_BARE
+  );
 }
 
 static bool declaration_content(Scanner *s, TSLexer *l, int32_t c) {
@@ -1000,7 +1071,7 @@ static bool declaration_content(Scanner *s, TSLexer *l, int32_t c) {
     in_name = name_char(c);
     if (space(c) && !end) end = length;
     if (!end) length++;
-    if (damaged && !end) end = length;
+    if (damaged && !end && !(in_name && name_char(next))) end = length;
     if (end && !item) break;
   }
   return measured(s, l, end ? end : length, DECL_CONTENT_START);
@@ -1233,13 +1304,16 @@ scan_declaration(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
   )
     return declaration_name(l, c, valid);
   if (valid[DECL_BEFORE_EQUALS] && unexpected_assignment_char(c)) {
-    int32_t next = before_equals(l, c);
+    int32_t next = before_value_part(l, c);
     if (next == '=') return emit(l, DECL_BEFORE_EQUALS);
-    if (quote(c)) return emit(l, DECL_NO_EQUALS);
+    if (quote(next))
+      return emit(l, quote(c) ? DECL_NO_EQUALS : DECL_BEFORE_QUOTE);
     return emit(l, next == END ? AT_EOF : DECL_NO_ASSIGNMENT);
   }
   if (valid[DECL_PUNCTUATION] && unexpected_assignment_char(c)) {
-    take_run(l, unexpected_assignment_char);
+    bool value = valid[DECL_NO_EQUALS];
+    if (value && quote(c)) return emit(l, DECL_NO_EQUALS);
+    take_run(l, value ? symbol_before_quote : unexpected_assignment_char);
     return emit(l, DECL_PUNCTUATION);
   }
   if (valid[DECL_NO_ASSIGNMENT] && c != '=') {
@@ -1264,10 +1338,10 @@ static bool stray_quote(TSLexer *l, int32_t delimiter) {
   return c != delimiter && emit(l, STRAY_DTD_QUOTE);
 }
 
-static bool ndata(TSLexer *l, int32_t c, const bool *valid) {
-  const char *word = "NDATA";
+static bool ndata(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
+  const char *word = "NDATA", *start = word;
   c = match_keyword(l, c, &word);
-  if (*word && name_char(c)) return false;
+  if (*word && name_char(c)) return stray_word(s, l, c, word - start, valid);
   if (valid[NDATA_GAP]) return emit(l, NDATA_GAP);
   return emit(l, *word ? NDATA_PREFIX : NDATA_START);
 }
@@ -1284,13 +1358,13 @@ static bool content_hash(Scanner *s, TSLexer *l, const bool *valid) {
   int32_t c = read_char(l);
   if (stray_hash(l, c, valid[STRAY_SYMBOL_START]))
     return measured(s, l, 1, STRAY_SYMBOL_START);
+  if (valid[DTD_GAP]) return emit(l, DTD_GAP);
   if (valid[MIXED_GAP]) return emit(l, MIXED_GAP);
   if (valid[GROUP_GAP]) return emit(l, GROUP_GAP);
   return supplementary_word(l, c, SUPPLEMENTARY_HASH);
 }
 
-static bool
-scan_supplementary(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
+static bool scan_word(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
   if (valid[SUPPLEMENTARY_HASH] && c == '#') {
     if (valid[DEFAULT_WITHOUT_VALUE])
       return default_without_value(l, read_char(l));
@@ -1299,16 +1373,15 @@ scan_supplementary(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
   if (valid[STRAY_HASH_START] && c == '#') {
     s->open_item = 0;
     c = read_char(l);
-    return name_char(c) &&
-      measured(s, l, count(l, &c, name_char) + 1, STRAY_HASH_START);
+    uint32_t length = word_length(l, &c);
+    return length && measured(s, l, length + 1, STRAY_HASH_START);
   }
   if (valid[SUPPLEMENTARY_WORD] && name_char(c))
     return supplementary_word(l, c, SUPPLEMENTARY_WORD);
-  if (c < 0x10000) return false;
-  if (!name_char(c))
-    return valid[STRAY_SYMBOL_START] && measured(s, l, 1, STRAY_SYMBOL_START);
-  return valid[STRAY_NAME_START] &&
-    measured(s, l, count(l, &c, name_char), STRAY_NAME_START);
+  if (name_char(c)) return stray_word(s, l, c, 0, valid);
+  return c >= 0x10000 &&
+    valid[STRAY_SYMBOL_START] &&
+    measured(s, l, 1, STRAY_SYMBOL_START);
 }
 
 static bool open_gap(const Scanner *s, int32_t c) {
@@ -1317,41 +1390,76 @@ static bool open_gap(const Scanner *s, int32_t c) {
                                          : s->open_item && name_char(c);
 }
 
-static bool system_text(TSLexer *l, int32_t c, enum Token token) {
-  return text_run(l, c, " \t\r\n<>[]'\"", token);
+static bool before_ndata(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
+  const char *word = "NDATA", *start = word;
+  c = consume(l, c, &word, read_char);
+  bool split = input_problem(c);
+  if (split) c = skip_damage(l, match_keyword(l, c, &word));
+  bool whole = !*word && !name_char(c);
+  if (whole && name_char(skip_stray(l, c, "]'\"(")))
+    return emit(
+      l,
+      valid[NO_SYSTEM_BEFORE_NDATA]    ? NO_SYSTEM_BEFORE_NDATA
+        : valid[NO_PUBID_BEFORE_NDATA] ? NO_PUBID_BEFORE_NDATA
+                                       : NO_DEFINITION_BEFORE_NDATA
+    );
+  if (!valid[SUPPLEMENTARY_WORD])
+    return stray_word(s, l, c, word - start, valid);
+  return !whole && !split && supplementary_word(l, c, SUPPLEMENTARY_WORD);
 }
 
 static bool scan_dtd(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
+  if (c == '[' && valid[SUBSET_START]) {
+    s->subset = true;
+    return finish(l, SUBSET_START);
+  }
+  if (c == ']' && valid[SUBSET_END]) {
+    s->subset = false;
+    return finish(l, SUBSET_END);
+  }
   if (valid[NO_GROUP_ITEM] && valid[LOCAL_NAME] && c == ',')
     return emit(l, NO_GROUP_ITEM);
-  if (valid[NO_MIXED_STAR] && c != '*' && c != '+' && c != '?')
-    return emit(l, NO_MIXED_STAR);
   if (valid[SUBSET_CONTENT] && !valid[DTD_MARKUP_REST])
     return text_run(l, c, " \t\r\n<>]%", SUBSET_CONTENT);
+  if (valid[DTD_SUFFIX_START] && dtd_name_suffix(s, l, c, valid)) return true;
+  if (valid[MIXED_START] && c == '#') return emit(l, MIXED_START);
+  if (
+    c == '#' && (valid[NO_CONTENT_SPEC] || valid[MIXED_GAP] || valid[GROUP_GAP])
+  )
+    return content_hash(s, l, valid);
+  if (
+    c == 'N' &&
+    (valid[NO_SYSTEM_BEFORE_NDATA] ||
+      valid[NO_PUBID_BEFORE_NDATA] ||
+      valid[NO_DEFINITION_BEFORE_NDATA])
+  ) {
+    if (before_ndata(s, l, c, valid)) return true;
+    if (!valid[NO_SYSTEM_BEFORE_NDATA]) return false;
+  }
   if (valid[DTD_GAP] && dtd_item_start(l, c, valid))
     return emit(l, open_gap(s, c) ? OPEN_DTD_GAP : DTD_GAP);
   if (valid[OPERAND_GAP] && one_of(c, "'\"(%")) return emit(l, OPERAND_GAP);
   if (valid[STRAY_DTD_QUOTE] && quote(c)) return stray_quote(l, c);
-  if (valid[DTD_SUFFIX_START] && dtd_name_suffix(s, l, c, valid)) return true;
-  if (valid[MIXED_START] && c == '#') return emit(l, MIXED_START);
-  if ((valid[MIXED_GAP] || valid[GROUP_GAP]) && c == '#')
-    return content_hash(s, l, valid);
   if (valid[MIXED_GAP]) {
     if (name_char(c)) return emit(l, MIXED_GAP);
   } else if (valid[GROUP_GAP] && (name_char(c) || c == '('))
     return emit(l, GROUP_GAP);
   if (valid[LIST_GAP] && name_char(c)) return emit(l, LIST_GAP);
-  if (valid[SYSTEM_REST] && system_text(l, c, SYSTEM_REST)) return true;
-  if (valid[SYSTEM_BARE] && c != '%' && system_text(l, c, SYSTEM_BARE))
-    return true;
+  if (valid[SYSTEM_TEXT_START] && markup_text(c) && !one_of(c, "%[]'\"")) {
+    s->open_item = 0;
+    return emit(l, SYSTEM_TEXT_START);
+  }
+  if (valid[SYSTEM_TEXT]) {
+    const char *stops = s->subset ? " \t\r\n<>]'\"" : " \t\r\n<>['\"";
+    return text_run(l, c, stops, SYSTEM_TEXT);
+  }
   if (valid[PARAMETER_MARKER] && c == '%') return parameter_marker(l);
   if (valid[CONTENT_NAME] && name_char(c)) {
     const char *word = content_word(c);
     return name_char(consume(l, c, &word, read_char)) && emit(l, CONTENT_NAME);
   }
   if (valid[ATTDEF_START] && name_char(c)) {
-    uint32_t length = count(l, &c, name_char);
-    c = skip(l, c, name_char);
+    uint32_t length = word_length(l, &c);
     bool separated = space(c);
     if (separated) c = skip_to_item(l, c);
     if (separated && attdef_start(l, &c)) return emit(l, ATTDEF_START);
@@ -1370,8 +1478,8 @@ static bool scan_dtd(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
   if (valid[NO_TYPE_BEFORE_DEFAULT] && (c == '#' || quote(c)))
     return emit(l, NO_TYPE_BEFORE_DEFAULT);
   if ((valid[NDATA_GAP] || valid[NDATA_START]) && c == 'N')
-    return ndata(l, c, valid);
-  return scan_name(l, c, valid) || scan_supplementary(s, l, c, valid);
+    return ndata(s, l, c, valid);
+  return scan_name(l, c, valid) || scan_word(s, l, c, valid);
 }
 
 static bool end_of_input(Scanner *s, TSLexer *l, const bool *valid) {
@@ -1379,6 +1487,7 @@ static bool end_of_input(Scanner *s, TSLexer *l, const bool *valid) {
   if (valid[NO_ROOT]) return finish(l, NO_ROOT);
   if (valid[DTD_KEYWORD_END]) return finish(l, DTD_KEYWORD_END);
   if (valid[NO_ITEM_AHEAD]) return finish(l, NO_ITEM_AHEAD);
+  if (valid[NO_OPERAND_AHEAD]) return finish(l, NO_OPERAND_AHEAD);
   bool unclosed = valid[UNCLOSED] && (s->tags || s->overflow);
   if (!unclosed && !valid[PARTIAL_TAG]) return false;
   pop(s);
@@ -1388,8 +1497,16 @@ static bool end_of_input(Scanner *s, TSLexer *l, const bool *valid) {
 static bool scan_item(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
   return scan_tag(s, l, c, valid) ||
     scan_declaration(s, l, c, valid) ||
-    missing_part(l, c, valid) ||
+    missing_part(s, l, c, valid) ||
     scan_dtd(s, l, c, valid);
+}
+
+static enum Token adjoined(enum Token missing, int32_t c) {
+  if (missing == NO_NOTATION_LIST && (c == '#' || quote(c)))
+    return NO_LIST_BEFORE_DEFAULT;
+  return missing == NO_DEFAULT_DECL && name_char(c)
+    ? NO_DEFAULT_BEFORE_DEFINITION
+    : missing;
 }
 
 static bool missing_attdef_item(
@@ -1399,15 +1516,25 @@ static bool missing_attdef_item(
   enum Token item,
   const bool *valid
 ) {
+  enum Token missing = adjoined(item, c);
   if (valid[NO_DEFINITION_AHEAD]) {
     bool blank = space(c);
-    if (definition_ahead(l, c, item)) return emit(l, item);
+    if (definition_ahead(l, c, item)) return emit(l, missing);
     return !blank && emit(l, NO_DEFINITION_AHEAD);
   }
-  if (!valid[LAST_WORD_START]) return emit(l, item);
-  uint32_t length = count(l, &c, name_char);
+  if (!valid[LAST_WORD_START]) return emit(l, missing);
+  uint32_t length = 0;
+  for (; name_char(c); c = read_char(l)) length++;
   bool last = !split_name(l, &c) && definition_ahead(l, c, item);
   return measured(s, l, length, last ? LAST_WORD_START : STRAY_NAME_START);
+}
+
+static bool before_quantifier(TSLexer *l, int32_t c, const bool *valid) {
+  bool damaged = input_problem(c);
+  c = skip_damage(l, c);
+  if (one_of(c, "?*+")) return damaged && emit(l, QUANTIFIER_AHEAD);
+  if (!valid[NO_MIXED_STAR]) return emit(l, NO_QUANTIFIER_AHEAD);
+  return emit(l, c == END ? AT_EOF : NO_MIXED_STAR);
 }
 
 static bool scan_token(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
@@ -1421,21 +1548,28 @@ static bool scan_token(Scanner *s, TSLexer *l, int32_t c, const bool *valid) {
 static bool scan(Scanner *s, TSLexer *l, const bool *valid) {
   if (valid[REFERENCE_END]) return finish(l, REFERENCE_END);
   if (l->eof(l)) return end_of_input(s, l, valid);
-  if (valid[MEASURED_TEXT] && s->text_length) {
-    for (; s->text_length && !l->eof(l); s->text_length--)
-      if (!xml_char(read_char(l))) return false;
-    return finish(l, MEASURED_TEXT);
-  }
   l->mark_end(l);
   int32_t c = read_char(l);
-  if (valid[NO_VERSION]) return missing_version(l, c, valid);
+  if (s->text_length) {
+    if (valid[MEASURED_TEXT] && xml_char(c)) return measured_text(s, l);
+    if (valid[TEXT_SPLIT]) return emit(l, TEXT_SPLIT);
+  }
   if (valid[DTD_KEYWORD_END] || valid[DTD_KEYWORD_DAMAGE])
     return keyword_end(s, l, c, valid);
-  if (valid[NO_ITEM_AHEAD]) return decided_item(s, l, c, valid);
+  if (valid[NO_ITEM_AHEAD] || valid[NO_OPERAND_AHEAD])
+    return decided_item(s, l, c, valid);
   enum Token item = attdef_item(valid);
   if (item != NO_DEFINITION_AHEAD && at_attdef_item(c, valid))
     return missing_attdef_item(s, l, c, item, valid);
+  if (
+    valid[QUANTIFIER_AHEAD] &&
+    !valid[NAME_PART] &&
+    (valid[NO_MIXED_STAR] || input_problem(c))
+  )
+    return before_quantifier(l, c, valid);
   if (valid[BAD_CHAR] && !xml_char(c)) return bad_input(l, c);
+  if (valid[NO_VERSION])
+    return bare_value(l, c, valid) || missing_version(l, c, valid);
   if (valid[NO_VALUE_AFTER_DAMAGE]) return value_after_damage(l, c, valid);
   if (valid[INSTRUCTION_ANGLE] && c == '>') return finish(l, INSTRUCTION_ANGLE);
   return scan_token(s, l, c, valid);
@@ -1451,7 +1585,10 @@ void tree_sitter_xml_external_scanner_destroy(void *payload) {
 unsigned
 tree_sitter_xml_external_scanner_serialize(void *payload, char *buffer) {
   const Scanner *s = payload;
-  if (!s || (!s->used && !s->overflow && !s->text_length && !s->open_item))
+  if (
+    !s ||
+    (!s->used && !s->overflow && !s->text_length && !s->open_item && !s->subset)
+  )
     return 0;
   size_t n = offsetof(Scanner, names) + s->used;
   memcpy(buffer, s, n);
@@ -1467,6 +1604,7 @@ void tree_sitter_xml_external_scanner_deserialize(
   if (!s) return;
   s->tags = s->used = s->open_item = 0;
   s->overflow = s->text_length = 0;
+  s->subset = false;
   if (length >= offsetof(Scanner, names) && length <= sizeof(*s))
     memcpy(s, buffer, length);
 }

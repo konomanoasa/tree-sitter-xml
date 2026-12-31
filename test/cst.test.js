@@ -27,6 +27,7 @@ test("Field lookups return a direct child, never an issue inside a lone child or
     "<!DOCTYPE r [<!--a--b-->]><r/>",
     "<!DOCTYPE r [<?XML?>]><r/>",
     "<!DOCTYPE r [<!ELEMENT\0r EMPTY>]><r/>",
+    "<!DOCTYPE r [<!ELEMENT r (#PCDATA|-)*>]><r/>",
     "<!DOCTYPE r [<!ATTLIST\0r>]><r/>",
     "<!DOCTYPE r [<!ENTITY\0e 'v'>]><r/>",
     "<!DOCTYPE r [<!NOTATION\0n SYSTEM 's'>]><r/>",

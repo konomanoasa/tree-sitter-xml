@@ -464,6 +464,35 @@ test("Changing whitespace around a stray comma keeps it separate from the conten
   ]);
 });
 
+test("Typing a symbol between a name and its content model replaces the missing separator", () => {
+  checkEdits("<!DOCTYPE r [<!ELEMENT r(a)>]><r/>", [
+    {
+      startIndex: 24,
+      remove: "",
+      insert: "@",
+      issues: [
+        ["element_decl", "invalid_syntax", "unexpected_dtd_content", 24, 25],
+      ],
+    },
+    {
+      startIndex: 25,
+      remove: "",
+      insert: "b",
+      issues: [
+        ["element_decl", "invalid_syntax", "unexpected_dtd_content", 24, 26],
+      ],
+    },
+    {
+      startIndex: 24,
+      remove: "@",
+      insert: "",
+      issues: [
+        ["element_decl", "invalid_syntax", "missing_dtd_separator", 25, 25],
+      ],
+    },
+  ]);
+});
+
 test("Closing a quote around EMPTY leaves the next content model available", () => {
   const quoted = [
     "element_decl",
@@ -703,6 +732,28 @@ test("Removing quotes and then the system identifier keeps the following interna
   ]);
 });
 
+test("Typing brackets into an unquoted doctype identifier ends it only where the subset opens", () => {
+  checkEdits("<!DOCTYPE r SYSTEM ab><r/>", [
+    {
+      startIndex: 20,
+      remove: "",
+      insert: "]",
+      issues: [
+        ["external_id", "invalid_syntax", "unquoted_system_literal", 19, 22],
+      ],
+    },
+    {
+      startIndex: 20,
+      remove: "",
+      insert: "[",
+      issues: [
+        ["external_id", "invalid_syntax", "unquoted_system_literal", 19, 20],
+        ["doctype", "invalid_syntax", "unexpected_dtd_content", 22, 23],
+      ],
+    },
+  ]);
+});
+
 test("Edits to a parameter entity opener and name leave its value and the next declaration intact", () => {
   checkEdits("<!DOCTYPE r [<!ENTITY % n 'v'><!ELEMENT r EMPTY>]><r/>", [
     {
@@ -850,6 +901,55 @@ test("Completing NDATA after a reference keeps the reference in the system ident
       ],
     },
     { startIndex: 41, remove: "", insert: "n", issues: [reference] },
+  ]);
+});
+
+test("NDATA in front of a name starts the clause after other edits behind the identifier keyword", () => {
+  checkEdits("<!DOCTYPE r [<!ENTITY e SYSTEM NDATAxyz>]><r/>", [
+    {
+      startIndex: 39,
+      remove: "",
+      insert: " n",
+      issues: [
+        ["external_id", "invalid_syntax", "unquoted_system_literal", 31, 39],
+        ["entity_decl", "invalid_syntax", "unexpected_dtd_content", 40, 41],
+      ],
+    },
+    {
+      startIndex: 36,
+      remove: "xyz",
+      insert: "",
+      issues: [
+        ["external_id", "invalid_syntax", "missing_system_literal", 31, 31],
+      ],
+    },
+    {
+      startIndex: 37,
+      remove: "n",
+      insert: "'n'",
+      issues: [
+        ["external_id", "invalid_syntax", "unquoted_system_literal", 31, 36],
+        ["entity_decl", "invalid_syntax", "unexpected_dtd_content", 37, 40],
+      ],
+    },
+    {
+      startIndex: 24,
+      remove: "SYSTEM",
+      insert: "PUBLIC",
+      issues: [
+        ["external_id", "invalid_syntax", "unexpected_dtd_content", 31, 36],
+        ["external_id", "invalid_syntax", "missing_system_literal", 40, 40],
+      ],
+    },
+    {
+      startIndex: 37,
+      remove: "'n'",
+      insert: "n",
+      issues: [
+        ["external_id", "invalid_syntax", "missing_pubid_literal", 31, 31],
+        ["external_id", "invalid_syntax", "missing_system_literal", 31, 31],
+      ],
+    },
   ]);
 });
 
@@ -1010,6 +1110,35 @@ test("Appending after input damage at EOF completes the interrupted token", () =
       ],
     },
     {
+      source: "<!DOCTYPE r [<!ELEMENT r (#PCDATA|a)",
+      edits: [
+        {
+          insert: "\0",
+          issues: [
+            ["mixed", "incomplete_syntax", "missing_mixed_star", 36, 36],
+            damage("element_decl", 36),
+            [
+              "element_decl",
+              "incomplete_syntax",
+              "missing_markup_close",
+              37,
+              37,
+            ],
+            [
+              "internal_subset",
+              "incomplete_syntax",
+              "missing_subset_close",
+              37,
+              37,
+            ],
+            ["doctype", "incomplete_syntax", "missing_doctype_close", 37, 37],
+            ["document", "incomplete_syntax", "missing_root_element", 37, 37],
+          ],
+        },
+        { at: 37, insert: "*>]><r/>", issues: [damage("mixed", 36)] },
+      ],
+    },
+    {
       source: "<?xml version@",
       edits: [
         {
@@ -1160,6 +1289,47 @@ test("Editing the type of the next attribute moves a missing value behind the la
   ]);
 });
 
+test("Breaking the type in front of another type starts a new attribute after an earlier edit behind it", () => {
+  checkEdits("<!DOCTYPE r [<!ATTLIST r x CDATA I>]><r/>", [
+    {
+      startIndex: 34,
+      remove: "",
+      insert: "D",
+      issues: [
+        ["default_decl", "invalid_syntax", "invalid_dtd_keyword", 33, 35],
+      ],
+    },
+    {
+      startIndex: 31,
+      remove: "A",
+      insert: "",
+      issues: [
+        [
+          "attribute_definition",
+          "invalid_syntax",
+          "missing_attribute_type",
+          26,
+          26,
+        ],
+        [
+          "attribute_definition",
+          "invalid_syntax",
+          "missing_default_decl",
+          26,
+          26,
+        ],
+        [
+          "attribute_definition",
+          "invalid_syntax",
+          "missing_default_decl",
+          34,
+          34,
+        ],
+      ],
+    },
+  ]);
+});
+
 test("Items missing between a trailing colon and NUL stay in place after an edit of the next attribute", () => {
   const invalid = "invalid_syntax";
   checkEdits("<!DOCTYPE r [<!ATTLIST r a::\0 b ID#>]><r/>", [
@@ -1196,6 +1366,57 @@ test("Stray text after quoted text in an attribute list survives an edit behind 
       ],
     },
     { startIndex: 30, remove: "", insert: " ID ", issues },
+  ]);
+});
+
+test("The last fragment of a stray word starts the next item only when a space replaces the input damage", () => {
+  const text = ["entity_decl", "invalid_syntax", "unexpected_dtd_content"];
+  const content = [
+    "xml_declaration",
+    "invalid_syntax",
+    "unexpected_declaration_content",
+  ];
+  checkEdits("<!DOCTYPE r [<!ENTITY e@bSYSTEM 's'>]><r/>", [
+    {
+      startIndex: 25,
+      remove: "",
+      insert: "\0",
+      issues: [
+        [...text, 23, 25],
+        ["entity_decl", "invalid_syntax", "invalid_character", 25, 26],
+        [...text, 26, 32],
+      ],
+    },
+    { startIndex: 25, remove: "\0", insert: " ", issues: [[...text, 23, 25]] },
+    { startIndex: 25, remove: " ", insert: "", issues: [[...text, 23, 31]] },
+  ]);
+  checkEdits("<?xml version='1.0' @xencoding?><r/>", [
+    {
+      startIndex: 22,
+      remove: "",
+      insert: "\0",
+      issues: [
+        [...content, 20, 22],
+        ["xml_declaration", "invalid_syntax", "invalid_character", 22, 23],
+        [...content, 23, 31],
+      ],
+    },
+    {
+      startIndex: 22,
+      remove: "\0",
+      insert: " ",
+      issues: [
+        [...content, 20, 22],
+        [
+          "encoding_decl",
+          "invalid_syntax",
+          "missing_declaration_equals",
+          31,
+          31,
+        ],
+      ],
+    },
+    { startIndex: 22, remove: " ", insert: "", issues: [[...content, 20, 30]] },
   ]);
 });
 
@@ -2112,6 +2333,36 @@ test("Extending or misspelling version preserves one unknown item until repaired
       ],
     },
     { startIndex: 7, remove: "x", insert: "ersion", issues: [] },
+  ]);
+});
+
+test("A value typed behind a mistyped equals sign belongs to the declaration item", () => {
+  const equals = [
+    "version_info",
+    "invalid_syntax",
+    "missing_declaration_equals",
+  ];
+  const content = ["invalid_syntax", "unexpected_declaration_content"];
+  checkEdits("<?xml version+?><r/>", [
+    {
+      startIndex: 14,
+      remove: "",
+      insert: "'1.0'",
+      issues: [
+        ["version_info", ...content, 13, 14],
+        [...equals, 14, 14],
+      ],
+    },
+    {
+      startIndex: 14,
+      remove: "'1.0'",
+      insert: "@",
+      issues: [
+        [...equals, 13, 13],
+        ["xml_declaration", ...content, 13, 15],
+      ],
+    },
+    { startIndex: 13, remove: "+@", insert: "='1.0'", issues: [] },
   ]);
 });
 

@@ -312,6 +312,21 @@ test("Extra colons in DTD names keep the same particle across split prefixes and
   }
 });
 
+test("A name in a content model continues behind input failures of both kinds in a row", () => {
+  const root = createParser().parse(
+    "<!DOCTYPE r [<!ELEMENT r (a\ud800\0b?,c)>]><r/>",
+  ).rootNode;
+  assert.equal(root.hasError, false, root.toString());
+  assert.deepEqual(
+    root.descendantsOfType("particle").map((node) => node.text),
+    ["a\ud800\0b?", "c"],
+  );
+  assert.deepEqual(issueDetails(root), [
+    ["tag_name", "invalid_encoding", "\ud800"],
+    ["tag_name", "invalid_character", "\0"],
+  ]);
+});
+
 test("A complete ancestor takes precedence over an interrupted inner tag name", () => {
   const parser = createParser();
   const root = parser.parse("<ab><a\0b></ab>").rootNode;
@@ -519,6 +534,82 @@ test("Quoted text in a split ELEMENT declaration leaves the following declaratio
   assert.equal(root.childForFieldName("root")?.text, "<e/>");
 });
 
+test("Only a name in one piece needs a separator behind it, not stray text attached to it or a missing item", () => {
+  const parser = createParser();
+  for (const { declaration, expected } of [
+    {
+      declaration: "<!ELEMENT e(c)>",
+      expected: [["element_decl", "missing_dtd_separator", ""]],
+    },
+    {
+      declaration: "<!ELEMENT e@b(c)>",
+      expected: [["element_decl", "unexpected_dtd_content", "@b"]],
+    },
+    {
+      declaration: "<!ELEMENT e#@b ANY>",
+      expected: [["element_decl", "unexpected_dtd_content", "#@b"]],
+    },
+    {
+      declaration: "<!ELEMENT e@b@EMPTY>",
+      expected: [["element_decl", "unexpected_dtd_content", "@b@"]],
+    },
+    {
+      declaration: "<!NOTATION n@%p;>",
+      expected: [
+        ["notation_decl", "unexpected_dtd_content", "@"],
+        ["notation_decl", "parameter_reference_in_declaration", "%p;"],
+      ],
+    },
+    {
+      declaration: "<!ELEMENT(c)>",
+      expected: [["element_decl", "missing_dtd_name", ""]],
+    },
+    {
+      declaration: "<!ENTITY'v'>",
+      expected: [["entity_decl", "missing_dtd_name", ""]],
+    },
+  ]) {
+    const root = parser.parse(`<!DOCTYPE r [${declaration}]><r/>`).rootNode;
+    assert.equal(root.hasError, false, declaration);
+    assert.deepEqual(issueDetails(root), expected, declaration);
+  }
+});
+
+test("Only the bracket that delimits the internal subset ends stray text and unquoted identifiers", () => {
+  const parser = createParser();
+  for (const { source, expected } of [
+    {
+      source: "<!DOCTYPE r@'x[' []><r/>",
+      expected: [
+        ["doctype", "unexpected_dtd_content", "@"],
+        ["doctype", "unexpected_dtd_content", "'x['"],
+      ],
+    },
+    {
+      source: "<!DOCTYPE r SYSTEM ] 's' []><r/>",
+      expected: [["external_id", "unexpected_dtd_content", "]"]],
+    },
+    {
+      source: "<!DOCTYPE r SYSTEM a]b[]><r/>",
+      expected: [["external_id", "unquoted_system_literal", "a]b"]],
+    },
+    {
+      source: "<!DOCTYPE r PUBLIC [<!ENTITY e PUBLIC [ 'p' a[b>]><r/>",
+      expected: [
+        ["external_id", "missing_pubid_literal", ""],
+        ["external_id", "missing_system_literal", ""],
+        ["external_id", "unexpected_dtd_content", "["],
+        ["external_id", "unquoted_system_literal", "a[b"],
+      ],
+    },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.deepEqual(issueDetails(root), expected, source);
+    assert.equal(root.childForFieldName("root")?.text, "<r/>", source);
+  }
+});
+
 test("A second hash behind NUL stays outside the keyword at the head of mixed content", () => {
   const parser = createParser();
   const root = parser.parse(
@@ -622,6 +713,72 @@ test("Forbidden NDATA owns clause issues while its reference and notation name k
     ["\0", "\ud800", "#", "%z"],
   );
   assert.equal(ndata.descendantsOfType("notation_name")[0].text, "n\0m");
+});
+
+test("NDATA and a name start the clause of an external entity even where its definition or literals are missing", () => {
+  const parser = createParser();
+  for (const { declaration, expected } of [
+    {
+      declaration: "<!ENTITY e SYSTEM NDATA n>",
+      expected: [["external_id", "missing_system_literal", ""]],
+    },
+    {
+      declaration: "<!ENTITY e PUBLIC 'p'N\0DATA n>",
+      expected: [
+        ["external_id", "missing_system_literal", ""],
+        ["entity_decl", "invalid_character", "\0"],
+      ],
+    },
+    {
+      declaration: "<!ENTITY e PUBLIC x NDATA # %p; n>",
+      expected: [
+        ["external_id", "unexpected_dtd_content", "x"],
+        ["external_id", "missing_pubid_literal", ""],
+        ["external_id", "missing_system_literal", ""],
+        ["entity_decl", "unexpected_dtd_content", "#"],
+        ["entity_decl", "parameter_reference_in_declaration", "%p;"],
+      ],
+    },
+    {
+      declaration: "<!ENTITY e PUBLIC %p; NDATA n 'p' 's'>",
+      expected: [
+        ["external_id", "parameter_reference_in_declaration", "%p;"],
+        ["external_id", "missing_system_literal", ""],
+        ["entity_decl", "unexpected_dtd_content", "'p'"],
+        ["entity_decl", "unexpected_dtd_content", "'s'"],
+      ],
+    },
+    {
+      declaration: "<!ENTITY % e NDATA n>",
+      expected: [
+        ["entity_decl", "missing_entity_definition", ""],
+        ["entity_decl", "ndata_in_parameter_entity", "NDATA n"],
+      ],
+    },
+    {
+      declaration: "<!ENTITY e SYSTEM NDATA>",
+      expected: [["external_id", "unquoted_system_literal", "NDATA"]],
+    },
+    {
+      declaration: "<!ENTITY e PUBLIC NDATA 'p' 's'>",
+      expected: [["external_id", "unexpected_dtd_content", "NDATA"]],
+    },
+    {
+      declaration: "<!ENTITY e NDATA 's'>",
+      expected: [["external_id", "invalid_dtd_keyword", "NDATA"]],
+    },
+    {
+      declaration: "<!NOTATION n SYSTEM NDATA m>",
+      expected: [
+        ["external_id", "unquoted_system_literal", "NDATA"],
+        ["notation_decl", "unexpected_dtd_content", "m"],
+      ],
+    },
+  ]) {
+    const root = parser.parse(`<!DOCTYPE r [${declaration}]><r/>`).rootNode;
+    assert.equal(root.hasError, false, declaration);
+    assert.deepEqual(issueDetails(root), expected, declaration);
+  }
 });
 
 test("An unfinished NDATA keyword is incomplete only where the clause is allowed", () => {
@@ -749,7 +906,6 @@ test("A number sign in stray text attached to an element name starts a keyword o
       suffix: "@b#\0PCDATA",
       expected: [
         ["element_decl", "unexpected_dtd_content", "@b"],
-        ["element_decl", "missing_dtd_separator", ""],
         ["element_decl", "misplaced_pcdata", "#\0PCDATA"],
         ["misplaced_pcdata", "invalid_character", "\0"],
       ],
@@ -921,6 +1077,12 @@ test("White space after a parameter reference removes only the missing separator
       after: "#n 's'>",
       items: ["n", "'s'"],
       other: [["entity_decl", "unexpected_dtd_content", "#"]],
+    },
+    {
+      before: "<!ENTITY e %p;",
+      after: "NDATA n>",
+      items: ["e", "NDATA", "n"],
+      separator: "entity_decl",
     },
     {
       before: "<!ENTITY e SYSTEM %p;",
@@ -1232,6 +1394,7 @@ test("An attribute definition with missing items leaves the next definition or t
   const list = "missing_notation_list";
   const defaultDecl = "missing_default_decl";
   const value = "missing_default_value";
+  const separator = "missing_dtd_separator";
   for (const { body, items, missing } of [
     {
       body: "a CDATA b ID 'v'",
@@ -1332,6 +1495,31 @@ test("An attribute definition with missing items leaves the next definition or t
       items: ["a", "CDATA", "'v'", "b", "ID", "'w'"],
       missing: [],
     },
+    {
+      body: "a CDATA 'v' @x b %p; ID 'w'",
+      items: ["a", "CDATA", "'v'", "b", "ID", "'w'"],
+      missing: [],
+    },
+    {
+      body: "a@x@y #IMPLIED",
+      items: ["a", "y", "#IMPLIED"],
+      missing: [],
+    },
+    { body: "a'v'", items: ["a", "'v'"], missing: [[type, 1]] },
+    { body: "a#IMPLIED", items: ["a", "#IMPLIED"], missing: [[type, 1]] },
+    {
+      body: "a (n)b ID 'v'",
+      items: ["a", "(n)", "b", "ID", "'v'"],
+      missing: [[defaultDecl, 5]],
+    },
+    {
+      body: "a %p;b%p;ID 'v'",
+      items: ["a", "b", "ID", "'v'"],
+      missing: [
+        [defaultDecl, 5],
+        [separator, 6],
+      ],
+    },
   ]) {
     const prefix = "<!DOCTYPE r [<!ATTLIST r ";
     const source = `${prefix}${body.replace("~", "\0")}>]><r/>`;
@@ -1346,7 +1534,7 @@ test("An attribute definition with missing items leaves the next definition or t
     );
     assert.deepEqual(
       root
-        .descendantsOfType([type, list, defaultDecl, value])
+        .descendantsOfType([type, list, defaultDecl, value, separator])
         .map((node) => [node.type, node.startIndex - prefix.length]),
       missing,
       body,
@@ -1559,6 +1747,12 @@ test("A wrong word divided by input damage is the same declaration item as in on
       word: "I~D",
       issues: [["attribute_definition", "unexpected_dtd_content"]],
     },
+    {
+      declaration: "<!ATTLIST e a@b@~ID 'v'>",
+      item: "attribute_type",
+      word: "ID",
+      issues: [["attribute_definition", "unexpected_dtd_content"]],
+    },
   ]) {
     for (const damage of ["", "\0", "\udc00"]) {
       const source = `<!DOCTYPE r [${declaration.replace("~", damage)}]><r/>`;
@@ -1585,6 +1779,64 @@ test("A wrong word divided by input damage is the same declaration item as in on
         message,
       );
     }
+  }
+});
+
+test("A stray word divided by input damage starts no declaration item with any of its fragments", () => {
+  const parser = createParser();
+  for (const { source, owner, fragments } of [
+    {
+      source: "<!DOCTYPE r@b\0SYSTEM []><r/>",
+      owner: "doctype",
+      fragments: ["@b", "SYSTEM"],
+    },
+    {
+      source: "<!DOCTYPE r [<!ELEMENT r@EMP\0T\0x ANY>]><r/>",
+      owner: "element_decl",
+      fragments: ["@EMP", "T", "x"],
+    },
+    {
+      source: "<!DOCTYPE r [<!ENTITY e@b\0SYSTEM 'v'>]><r/>",
+      owner: "entity_decl",
+      fragments: ["@b", "SYSTEM"],
+    },
+    {
+      source: "<!DOCTYPE r [<!ENTITY e PUBLIC ND\0NDATA 'p' 's'>]><r/>",
+      owner: "external_id",
+      fragments: ["ND", "NDATA"],
+    },
+    {
+      source: "<!DOCTYPE r [<!ENTITY e SYSTEM 's' b\0NDATA>]><r/>",
+      owner: "entity_decl",
+      fragments: ["b", "NDATA"],
+    },
+    {
+      source: "<!DOCTYPE r [<!ATTLIST r a@b\0c ID 'v'>]><r/>",
+      owner: "attribute_definition",
+      fragments: ["@b", "c"],
+    },
+    {
+      source: "<!DOCTYPE r [<!ATTLIST r a ID 'v'@b\0c>]><r/>",
+      owner: "attlist_decl",
+      fragments: ["@b", "c"],
+    },
+    {
+      source: "<!DOCTYPE r [<!ATTLIST r a ID 'v' #\0b>]><r/>",
+      owner: "attlist_decl",
+      fragments: ["#", "b"],
+    },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    const message = JSON.stringify(source);
+    assert.equal(root.hasError, false, message);
+    assert.deepEqual(
+      issueDetails(root),
+      fragments.flatMap((text, i) => [
+        ...(i ? [[owner, "invalid_character", "\0"]] : []),
+        [owner, "unexpected_dtd_content", text],
+      ]),
+      message,
+    );
   }
 });
 
@@ -1618,6 +1870,15 @@ test("Stray symbols and references behind a wrong keyword leave its literal, lis
       expected: [
         ["entity_decl", "invalid_dtd_keyword", "NDA"],
         ["entity_decl", "unexpected_dtd_content", "#"],
+      ],
+    },
+    {
+      declaration: "<!ENTITY e SYSTEM 's' ND'n'>",
+      operands: [["notation_name", "n"]],
+      expected: [
+        ["entity_decl", "invalid_dtd_keyword", "ND"],
+        ["entity_decl", "unexpected_dtd_content", "'"],
+        ["entity_decl", "unexpected_dtd_content", "'"],
       ],
     },
     {
@@ -1733,7 +1994,7 @@ test("The words behind a parameter reference decide whether it precedes the name
     { declaration: "<!ELEMENT %p; \"'v' ANY>", items: ["ANY"] },
     { declaration: "<!ELEMENT %p; \"'v' e ANY>", items: ["tag_name", "ANY"] },
     {
-      declaration: "<!ENTITY %p; e @ 'v'>",
+      declaration: "<!ENTITY %p; ( e @ 'v'>",
       items: ["entity_name", "entity_value"],
     },
     {
@@ -1772,16 +2033,22 @@ test("The words behind a parameter reference decide whether it precedes the name
 
 test("A parameter reference stands for a literal unless the text behind it is that literal, with or without space", () => {
   const parser = createParser();
-  for (const { declaration, literals, missing = [] } of [
+  for (const { declaration, literals } of [
     {
       declaration: "<!ENTITY e SYSTEM %p;%p;@NDATA>",
       literals: [["unquoted_system_literal", "@NDATA"]],
     },
     { declaration: "<!ENTITY e SYSTEM %p; NDATA'v'NDATA>", literals: [] },
     {
+      declaration: "<!ENTITY e PUBLIC %p; (x 'p' 's'>",
+      literals: [
+        ["pubid_literal", "'p'"],
+        ["system_literal", "'s'"],
+      ],
+    },
+    {
       declaration: "<!ENTITY e PUBLIC %p; ['v'>",
-      literals: [],
-      missing: ["missing_system_literal"],
+      literals: [["system_literal", "'v'"]],
     },
     {
       declaration: "<!ENTITY e PUBLIC %p; 'v'>",
@@ -1801,7 +2068,10 @@ test("A parameter reference stands for a literal unless the text behind it is th
         ["unquoted_system_literal", "@NDATA"],
       ],
     },
-    { declaration: "<!NOTATION n PUBLIC %p; [ 'p'>", literals: [] },
+    {
+      declaration: "<!NOTATION n PUBLIC %p; [ 'p'>",
+      literals: [["pubid_literal", "'p'"]],
+    },
     {
       declaration: "<!ATTLIST r a CDATA #FIXED %p; 'v'b CDATA #IMPLIED>",
       literals: [["attribute_value", "'v'"]],
@@ -1829,7 +2099,7 @@ test("A parameter reference stands for a literal unless the text behind it is th
       issueDetails(root)
         .map(([, reason]) => reason)
         .filter((reason) => /^missing_(?!dtd_separator)/.test(reason ?? "")),
-      missing,
+      [],
       declaration,
     );
   }
@@ -1889,6 +2159,18 @@ test("A missing separator at the end of input is incomplete while more text can 
       ],
       text: " 's'>",
       remaining: [["invalid_syntax", 17]],
+    },
+    {
+      declaration: "<!ENTITY e PUBLIC %p; x '><!ELEMENT%q;(a)>",
+      separators: [
+        ["invalid_syntax", 35],
+        ["invalid_syntax", 38],
+      ],
+      text: "]><r/>",
+      remaining: [
+        ["invalid_syntax", 35],
+        ["invalid_syntax", 38],
+      ],
     },
     {
       declaration: "<!ATTLIST%p;a ID",
@@ -2128,6 +2410,80 @@ test("A parameter reference between items leaves the first explicit separator in
   }
 });
 
+test("A parameter reference with a quantifier is a particle at any place in a content model", () => {
+  const parser = createParser();
+  const reference = "parameter_reference_in_declaration";
+  for (const { model, particles, expected } of [
+    {
+      model: "(a,%p;%q;*)",
+      particles: ["a", "%q;*"],
+      expected: [
+        ["sequence", reference, "%p;"],
+        ["particle", reference, "%q;"],
+      ],
+    },
+    {
+      model: "(a %p;\0* b)",
+      particles: ["a", "%p;\0*", "b"],
+      expected: [
+        ["particle", reference, "%p;"],
+        ["particle", "invalid_character", "\0"],
+        ["sequence", "missing_group_separator", ""],
+      ],
+    },
+    {
+      model: "(a %p; *)",
+      particles: ["a"],
+      expected: [
+        ["sequence", reference, "%p;"],
+        ["sequence", "unexpected_dtd_content", "*"],
+      ],
+    },
+  ]) {
+    const root = parser.parse(
+      `<!DOCTYPE r [<!ELEMENT r ${model}>]><r/>`,
+    ).rootNode;
+    assert.equal(root.hasError, false, model);
+    assert.deepEqual(
+      root.descendantsOfType("particle").map((node) => node.text),
+      particles,
+      model,
+    );
+    assert.deepEqual(issueDetails(root), expected, model);
+  }
+});
+
+test("Mixed content lacks a star only behind a name or a separator, directly after its parenthesis", () => {
+  const parser = createParser();
+  const star = ["mixed", "missing_mixed_star", ""];
+  const reference = ["mixed", "parameter_reference_in_declaration", "%p;"];
+  for (const { model, expected } of [
+    {
+      model: "(#PCDATA #PCDATA)",
+      expected: [
+        ["mixed", "missing_group_separator", ""],
+        ["mixed", "misplaced_pcdata", "#PCDATA"],
+      ],
+    },
+    { model: "(#PCDATA %p;)", expected: [reference] },
+    { model: "(#PCDATA|%p;)", expected: [reference, star] },
+    {
+      model: "(#PCDATA|a)\0",
+      expected: [star, ["element_decl", "invalid_character", "\0"]],
+    },
+    {
+      model: "(#PCDATA|a)\0*",
+      expected: [["mixed", "invalid_character", "\0"]],
+    },
+  ]) {
+    const root = parser.parse(
+      `<!DOCTYPE r [<!ELEMENT r ${model}>]><r/>`,
+    ).rootNode;
+    assert.equal(root.hasError, false, model);
+    assert.deepEqual(issueDetails(root), expected, model);
+  }
+});
+
 test("XML declaration issues stop before the next item or terminator", () => {
   const parser = createParser();
   for (const { source, expected } of [
@@ -2137,6 +2493,23 @@ test("XML declaration issues stop before the next item or terminator", () => {
         ["version_info", "unexpected_declaration_content", "="],
         ["xml_declaration", "unexpected_declaration_content", '"'],
         ["xml_declaration", "unexpected_declaration_content", "?x"],
+      ],
+    },
+    {
+      source: "<?xml version+\"1.0\" encoding @ 'x'?><r/>",
+      expected: [
+        ["version_info", "unexpected_declaration_content", "+"],
+        ["version_info", "missing_declaration_equals", ""],
+        ["encoding_decl", "unexpected_declaration_content", "@"],
+        ["encoding_decl", "missing_declaration_equals", ""],
+      ],
+    },
+    {
+      source: "<?xml x=e\0y version='1.0'?><r/>",
+      expected: [
+        ["xml_declaration", "unknown_declaration_item", "x=e\0y"],
+        ["unknown_declaration_item", "unquoted_declaration_value", "e\0y"],
+        ["unquoted_declaration_value", "invalid_character", "\0"],
       ],
     },
     {
@@ -2250,6 +2623,14 @@ test("A name behind stray declaration text is an item only as a keyword or with 
       expected: [
         ["xml_declaration", "unexpected_declaration_content", "@x@y"],
         ["xml_declaration", "unknown_declaration_item", "z='1'"],
+      ],
+    },
+    {
+      source: "<?xml version='1.0' @x\0encoding?><r/>",
+      expected: [
+        ["xml_declaration", "unexpected_declaration_content", "@x"],
+        ["xml_declaration", "invalid_character", "\0"],
+        ["xml_declaration", "unexpected_declaration_content", "encoding"],
       ],
     },
     {

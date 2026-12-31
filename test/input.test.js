@@ -89,6 +89,40 @@ test("Byte positions and UTF-16 offsets agree across a supplementary character",
   );
 });
 
+test("Separate included ranges form one document whose positions stay those of the whole source", () => {
+  const parser = createParser();
+  const source = "<r--s a='1--2'>x<b></rs></c>";
+  const includedRanges = [
+    [0, 2],
+    [4, 10],
+    [12, 16],
+    [19, 28],
+  ].map(([startIndex, endIndex]) => ({
+    startIndex,
+    endIndex,
+    startPosition: { row: 0, column: startIndex },
+    endPosition: { row: 0, column: endIndex },
+  }));
+  const root = parser.parse(source, null, { includedRanges }).rootNode;
+  assert.equal(root.hasError, false, root.toString());
+  assert.deepEqual(issueDetails(root), [
+    ["document", "unexpected_end_tag", "</c>"],
+  ]);
+  assert.deepEqual(
+    root
+      .descendantsOfType(["local_name", "attribute_text", "text"])
+      .map((node) => [node.type, node.startIndex, node.endIndex]),
+    [
+      ["local_name", 1, 5],
+      ["local_name", 6, 7],
+      ["attribute_text", 9, 13],
+      ["text", 15, 16],
+      ["local_name", 21, 23],
+      ["local_name", 26, 27],
+    ],
+  );
+});
+
 test("Unexpected tag text stops at input failures, whitespace and delimiters", () => {
   const parser = createParser();
   const root = parser.parse("<r><a?&\0!/\ud800xy z></r/\0??>").rootNode;
@@ -275,7 +309,6 @@ test("UTF-16 buffer boundaries preserve supplementary characters and their diagn
       text: "😀",
       issues: [
         "parameter_reference_in_declaration",
-        "missing_dtd_separator",
         "missing_dtd_separator",
         "missing_attribute_type",
       ],
