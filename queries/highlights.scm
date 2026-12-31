@@ -198,11 +198,18 @@
   (name_fragment) @constant)
 
 [
-  ":"
-  "["
-  "]"
   "("
   ")"
+] @punctuation.bracket
+
+(internal_subset
+  [
+    "["
+    "]"
+  ] @punctuation.bracket)
+
+[
+  ":"
   ","
   "|"
 ] @punctuation.delimiter
@@ -212,6 +219,8 @@
     [
       "<"
       "!"
+      "["
+      "]"
       ">"
     ] @punctuation.delimiter)
   (invalid_dtd_keyword
@@ -223,6 +232,7 @@
     [
       "<"
       "!"
+      "["
       ">"
     ] @punctuation.delimiter)
   (xml_declaration

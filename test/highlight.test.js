@@ -319,6 +319,32 @@ test("Partial closing delimiters keep their capture within their owner", () => {
   ]);
 });
 
+test("Brackets around DTD structures differ from the brackets of a CDATA section", () => {
+  assert.deepEqual(
+    captures(
+      "<!DOCTYPE r [<!ELEMENT r (a,(b))><!ELEMENT s (#PCDATA)><!ATTLIST r k (x) #IMPLIED l NOTATION (n) #IMPLIED>]><r><![CDATA[]]></r>",
+    ).filter(([, text]) => /^[()[\]]$/.test(text)),
+    [
+      ["punctuation.bracket", "["],
+      ["punctuation.bracket", "("],
+      ["punctuation.bracket", "("],
+      ["punctuation.bracket", ")"],
+      ["punctuation.bracket", ")"],
+      ["punctuation.bracket", "("],
+      ["punctuation.bracket", ")"],
+      ["punctuation.bracket", "("],
+      ["punctuation.bracket", ")"],
+      ["punctuation.bracket", "("],
+      ["punctuation.bracket", ")"],
+      ["punctuation.bracket", "]"],
+      ["punctuation.delimiter", "["],
+      ["punctuation.delimiter", "["],
+      ["punctuation.delimiter", "]"],
+      ["punctuation.delimiter", "]"],
+    ],
+  );
+});
+
 test("DTD separators and quantifiers retain their roles in valid and recovered groups", () => {
   const symbols = (source) =>
     captures(source).filter(([, text]) => /^[?,|+*]$/.test(text));
