@@ -322,7 +322,7 @@ static const Part PARTS[] = {
   {NO_DOCTYPE_CLOSE, "<", NULL, false},
 };
 
-// Check allowed last so edits after '#' invalidate preceding text.
+// Test allowed last to track edits after '#'.
 static bool stray_hash(TSLexer *l, int32_t c, bool allowed) {
   return !name_char(c) && !split_name(l, &c) && allowed;
 }

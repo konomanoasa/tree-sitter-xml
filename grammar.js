@@ -29,7 +29,7 @@ const missingParts = [
   "pubid_literal",
   "group_close",
 ];
-// The scanner treats keys through notation_name as declaration names.
+// Keep declaration names first, through notation_name.
 const requiredItems = {
   doctype_name: ["doctype_name", "unquoted", "separator"],
   element_name: ["dtd_name", "unquoted", "separator"],
